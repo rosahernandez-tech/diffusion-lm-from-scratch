@@ -1,0 +1,86 @@
+\section{Derivations}\label{app:posterior}
+
+\subsection{The masked posterior (\cref{prop:posterior})}
+\emph{Step 1: survival between two times.} The forward process is a chain $\x_0\to\x_s\to\x_t$ for $s<t$.
+A token is still clean at time $t$ only if it was clean at time $s$ \emph{and} survived from $s$ to $t$. Call
+the survival probability $r$. Then
+\begin{equation*}
+  \underbrace{\alpha_t}_{\text{clean at }t}=\underbrace{\alpha_s}_{\text{clean at }s}\cdot\, r
+  \quad\Longrightarrow\quad r=\frac{\alpha_t}{\alpha_s},
+  \qquad q(x_t=\M\mid x_s=x_0)=1-\frac{\alpha_t}{\alpha_s}.
+\end{equation*}
+A masked token stays masked, so $q(x_t=\M\mid x_s=\M)=1$.
+
+\emph{Step 2: the unmasked case.} If $x_t\neq\M$, the token was never masked (masking cannot be undone), so
+$x_s=x_t=x_0$ with probability $1$.
+
+\emph{Step 3: the masked case.} If $x_t=\M$, then $x_s$ is either $x_0$ or $\M$. Bayes' rule, with every term
+conditioned on $x_0$, gives
+\begin{align*}
+  q(x_s=x_0\mid x_t=\M,x_0)
+  &= \frac{q(x_t=\M\mid x_s=x_0)\;q(x_s=x_0\mid x_0)}{q(x_t=\M\mid x_0)}
+     \why{Bayes; Markov property}\\
+  &= \frac{\big(1-\tfrac{\alpha_t}{\alpha_s}\big)\,\alpha_s}{1-\alpha_t}
+     \why{Step 1; \eqref{eq:mdm-forward} at times $s$ and $t$}\\
+  &= \frac{\alpha_s-\alpha_t}{1-\alpha_t}
+     \why{multiply out the numerator},
+\end{align*}
+and similarly
+\begin{equation*}
+  q(x_s=\M\mid x_t=\M,x_0)=\frac{1\cdot(1-\alpha_s)}{1-\alpha_t}.
+\end{equation*}
+Check: $\frac{(\alpha_s-\alpha_t)+(1-\alpha_s)}{1-\alpha_t}=1$. \hfill$\square$
+
+\subsection{From the variational bound \eqref{eq:elbo} to the continuous objective \eqref{eq:nelbo}}
+\emph{Step 0: discretise time.} Split $[0,1]$ into $T$ steps $t_k=k/T$, $k=0,\dots,T$. In one step we go from
+$t=t_k$ back to $s=t_{k-1}$. The bound \eqref{eq:elbo} contains three kinds of terms: a prior term, one
+denoising KL per step, and a reconstruction term.
+
+\emph{Step 1: the reverse model.} Copy the true posterior of \cref{prop:posterior} and replace the unknown
+$x_0^i$ by the network's prediction $\mu_\theta^i(\x_t)\in\Delta^{K-1}$, a distribution over real tokens that
+puts no mass on $\M$:
+\begin{equation*}
+p_\theta(x_s^i\mid\x_t)=
+\begin{cases}
+\delta_{x_t^i}, & x_t^i\neq\M,\\[2pt]
+\frac{1-\alpha_s}{1-\alpha_t}\,e_{\M}+\frac{\alpha_s-\alpha_t}{1-\alpha_t}\,\mu_\theta^i(\x_t), & x_t^i=\M.
+\end{cases}
+\end{equation*}
+
+\emph{Step 2: the KL at one position.} Recall $\KL(q\,\|\,p)=\sum_v q(v)\log\frac{q(v)}{p(v)}$, summed over the
+values $v$ with $q(v)>0$.
+\begin{itemize}
+  \item If $x_t^i\neq\M$, both distributions are $\delta_{x_t^i}$, so the KL is $\log\frac11=0$.
+  \item If $x_t^i=\M$, write $a=\frac{\alpha_s-\alpha_t}{1-\alpha_t}$ and $b=\frac{1-\alpha_s}{1-\alpha_t}$. The
+        true posterior has only two values with positive probability, so the sum has two terms:
+\begin{align*}
+\KL
+&= \underbrace{b\log\frac{b}{b}}_{v=\M}\;+\;\underbrace{a\log\frac{a}{a\,\mu_\theta^i(\x_t)_{x_0^i}}}_{v=x_0^i}
+   \why{the model gives $\M$ the same mass $b$}\\
+&= 0 + a\big(-\log\mu_\theta^i(\x_t)_{x_0^i}\big)
+   \why{$\log1=0$; $\log\frac{1}{y}=-\log y$}.
+\end{align*}
+\end{itemize}
+Both cases are captured by $\1[x_t^i=\M]\cdot a\cdot\big(-\log\mu_\theta^i(\x_t)_{x_0^i}\big)$: a cross-entropy at
+each masked position, scaled by $a$.
+
+\emph{Step 3: sum over positions and steps.} Given $\x_t$, the reverse model factorises over positions, and
+so does the posterior, so the KL of the whole sequence is the sum of the per-position KLs. Taking the
+expectation over $\x_{t_k}\sim q(\cdot\mid\x_0)$ and summing over the $T$ steps, the denoising part of the
+bound is
+\begin{equation*}
+\sum_{k=1}^{T}\frac{\alpha_{t_{k-1}}-\alpha_{t_k}}{1-\alpha_{t_k}}\;
+\E_{q(\x_{t_k}\mid\x_0)}\Big[\sum_i\1[x_{t_k}^i=\M]\big(-\log\mu_\theta^i(\x_{t_k})_{x_0^i}\big)\Big].
+\end{equation*}
+
+\emph{Step 4: the limit $T\to\infty$.} Write $\Delta t=1/T$. By the definition of the derivative,
+$\alpha_{t_{k-1}}-\alpha_{t_k}=\alpha_{t_k-\Delta t}-\alpha_{t_k}=-\alpha'_{t_k}\,\Delta t+O(\Delta t^2)$. The
+sum therefore has the form $\sum_k f(t_k)\,\Delta t$ with
+$f(t)=\frac{-\alpha_t'}{1-\alpha_t}\,\E[\cdots]$, which is a Riemann sum. As $\Delta t\to0$ it converges to
+$\int_0^1 f(t)\,dt$, the integral \eqref{eq:nelbo}. (The $O(\Delta t^2)$ errors add up to $T\cdot O(T^{-2})=O(1/T)\to0$.)
+
+\emph{Step 5: the two boundary terms.} At $t=1$ every token is masked under $q$ and under the prior, so the
+two distributions coincide and the prior KL is $0$. As $t\to0$, $\alpha_t\to1$, nothing is masked, the input
+is already the clean sentence, and the reconstruction term vanishes.
+
+Adding the three parts gives $-\log p_\theta(\x_0)\le\mathcal{L}(\theta)$ in \eqref{eq:nelbo}. \hfill$\square$

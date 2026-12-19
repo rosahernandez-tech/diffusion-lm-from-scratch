@@ -1,0 +1,89 @@
+% ==================================================================
+\section{A brief history}\label{sec:history}
+
+Diffusion language models sit where three lines of work meet:
+\emph{continuous diffusion} for images, \emph{non-autoregressive and masked language
+modelling}, and \emph{discrete-state diffusion} (\cref{fig:timeline}).
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=1.18cm,y=1cm,font=\sffamily\scriptsize]
+  \def\laneA{4.2} \def\laneB{2.6} \def\laneC{1.0} \def\laneD{-0.6}
+  \foreach \y/\name/\c in {\laneA/{Continuous diffusion}/accent,\laneB/{Masked \& non-AR LMs}/muted,
+                           \laneC/{Discrete diffusion}/coral,\laneD/{Large-scale DLMs}/green}{
+    \node[anchor=east,text=\c,font=\sffamily\scriptsize\bfseries,align=right,text width=2.1cm] at (0.6,\y) {\name};
+    \draw[\c!35,line width=0.6pt] (0.8,\y) -- (11.9,\y);
+  }
+  \draw[-{Stealth},muted] (0.8,-1.9) -- (12.0,-1.9);
+  \foreach \yr in {2015,...,2025}{
+    \draw[muted] (\yr-2014,-1.85) -- (\yr-2014,-1.95);
+    \node[below,text=muted] at (\yr-2014,-1.95) {\yr};
+  }
+  % #1 year, #2 lane, #3 label, #4 colour, #5 a(bove)/b(elow), #6 anchor tweak
+  \newcommand{\ev}[6][]{%
+    \fill[#5] (#2-2014,#3) circle (1.6pt);
+    \if#6a\node[anchor=south #1,align=center,inner sep=1pt] at (#2-2014,#3+0.06) {#4};
+    \else\node[anchor=north #1,align=center,inner sep=1pt] at (#2-2014,#3-0.06) {#4};\fi
+  }
+  \ev[west]{2015.3}{\laneA}{Sohl-Dickstein et al.}{accent}{a}
+  \ev{2019.5}{\laneA}{NCSN}{accent}{a}
+  \ev{2020.5}{\laneA}{DDPM}{accent}{b}
+  \ev{2021.2}{\laneA}{Score SDE}{accent}{a}
+  \ev{2022.4}{\laneA}{Diffusion-LM}{accent}{b}
+  \ev{2023.5}{\laneA}{Plaid}{accent}{a}
+  \ev{2017.9}{\laneB}{NAT}{muted}{a}
+  \ev{2018.8}{\laneB}{BERT}{muted}{b}
+  \ev{2019.6}{\laneB}{Mask-Predict}{muted}{a}
+  \ev{2022.1}{\laneB}{MaskGIT}{muted}{a}
+  \ev{2021.1}{\laneC}{Multinomial}{coral}{a}
+  \ev{2021.6}{\laneC}{D3PM}{coral}{b}
+  \ev{2022.4}{\laneC}{CTMC}{coral}{a}
+  \ev{2023.8}{\laneC}{SEDD}{coral}{b}
+  \ev{2024.45}{\laneC}{MDLM \textperiodcentered{} MD4 \textperiodcentered{} RADD}{coral}{a}
+  \ev{2025.2}{\laneC}{Block diffusion}{coral}{b}
+  \ev[east]{2025.1}{\laneD}{LLaDA 8B \textperiodcentered{} Mercury}{green}{a}
+  \ev[east]{2025.45}{\laneD}{Dream 7B \textperiodcentered{} Gemini Diffusion \textperiodcentered{} MMaDA}{green}{b}
+  \draw[-{Stealth},dashed,muted!80] (2018.8-2014,\laneB-0.35) to[bend right=15] (2021.55-2014,\laneC-0.05);
+  \node[text=muted,font=\sffamily\tiny,align=center] at (2019.35-2014,1.75) {absorbing state\\$\equiv$ masked LM};
+\end{tikzpicture}
+\caption{A timeline of the ideas behind diffusion language models. Horizontal positions are approximate
+(year of first public version). The dashed arrow marks the observation in D3PM that diffusion with an absorbing
+\emph{mask} state is closely related to BERT-style masked language modelling.}
+\label{fig:timeline}
+\end{figure}
+
+\paragraph{Origins (2015--2021)}
+\citet{sohl2015} introduced diffusion probabilistic models, inspired by non-equilibrium
+thermodynamics, and already included a binomial diffusion for binary data. The idea became
+practical with score-based models \citep{song2019ncsn} and denoising diffusion
+probabilistic models \citep[DDPM;][]{ho2020ddpm}, later unified as stochastic
+differential equations \citep{song2021sde}.
+
+\paragraph{Masked and non-autoregressive language models (2018--2022)}
+Independently, NLP explored alternatives to left-to-right decoding. Examples are
+non-autoregressive translation \citep{gu2018nat}, BERT's masked language modelling
+objective \citep{devlin2019bert} and the iterative \emph{Mask-Predict} decoder
+\citep{ghazvininejad2019}, which already re-masked low-confidence tokens. In vision,
+MaskGIT \citep{chang2022maskgit} popularised confidence-based parallel unmasking with a
+schedule.
+
+\paragraph{Discrete diffusion (2021--2024)}
+Multinomial diffusion \citep{hoogeboom2021} and D3PM \citep{austin2021d3pm} defined
+diffusion directly on categorical variables through transition matrices. A parallel line
+diffused continuous embeddings of text: Diffusion-LM \citep{li2022diffusionlm}, DiffuSeq
+\citep{gong2023diffuseq} and Plaid \citep{gulrajani2023plaid}. Continuous-time formulations
+followed \citep{campbell2022ctmc}. SEDD \citep{lou2024sedd} narrowed the perplexity gap to
+GPT-2-scale AR models. In 2024 three concurrent works (MDLM \citep{sahoo2024mdlm}, MD4
+\citep{shi2024md4} and RADD \citep{ou2025radd}) showed that \emph{masked} (absorbing-state)
+diffusion has a remarkably simple objective: a weighted mixture of masked-language-modelling
+losses.
+
+\paragraph{Scaling (2025--)}
+\citet{nie2025scaling} studied scaling laws for masked diffusion. LLaDA
+\citep{nie2025llada} trained an 8B-parameter masked diffusion model from scratch and
+reported performance competitive with AR models of similar size. Commercial and
+industrial models followed (Mercury \citep{inception2025mercury}, Gemini Diffusion
+\citep{deepmind2025geminidiffusion}), along with open models such as Dream 7B
+\citep{ye2025dream} and multimodal variants such as MMaDA \citep{yang2025mmada}. Block
+diffusion \citep{arriola2025bd3} interpolates between AR and diffusion, generating
+blocks autoregressively and denoising within each block.

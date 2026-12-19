@@ -1,0 +1,173 @@
+% ==================================================================
+\section{The basics, by hand}\label{sec:basics}
+
+This section follows a single position of a language model from text to a probability distribution and
+back, with numbers small enough to check by hand. The vocabulary is
+$\mathcal{V}=\{\texttt{0},\texttt{7},\texttt{+},\M\}$ ($K=4$) and the width is $d=3$. Every number below
+was computed exactly and is rounded to four decimals.
+
+\subsection{Tokens and token ids}
+A \emph{tokeniser} splits text into units from a fixed vocabulary and replaces each unit with its index,
+the \emph{token id}. In our experiments each character is a token:
+\begin{equation*}
+\texttt{"07+45"}\;\longrightarrow\;(\texttt{0},\texttt{7},\texttt{+},\texttt{4},\texttt{5})\;\longrightarrow\;(0,\,7,\,10,\,4,\,5).
+\end{equation*}
+Large models use \emph{subword} tokenisers (byte-pair encoding \citep{sennrich2016bpe} or SentencePiece \citep{kudo2018sentencepiece}) with $K\approx 3\times10^4$ to
+$1.5\times10^5$. Frequent words such as \texttt{integral} may be a single token, while rare ones are split
+into pieces. The model never sees characters, only ids. GPT-2, for instance, uses a byte-level BPE vocabulary of $50\,257$ tokens \citep{radford2019gpt2}.
+
+\subsection{One-hot vectors}
+Token $v$ is represented by the one-hot vector $e_v\in\{0,1\}^K$, with a single $1$ at index $v$:
+\begin{equation*}
+e_{\texttt{0}}=(1,0,0,0),\quad e_{\texttt{7}}=(0,1,0,0),\quad e_{\texttt{+}}=(0,0,1,0),\quad e_{\M}=(0,0,0,1).
+\end{equation*}
+One-hot vectors are all equally far apart, so they carry no notion of similarity. Learning similarity is
+the job of the embedding.
+
+\subsection{Embedding: a table lookup written as a product}
+The embedding matrix has one learned row per token:
+\begin{equation*}
+E=\begin{pmatrix}
+ 0.2 & -0.4 & 0.1\\
+ 0.9 & 0.3 & -0.5\\
+-0.6 & 0.8 & 0.4\\
+ 0.1 & 0.1 & 0.1
+\end{pmatrix}
+\begin{matrix}\leftarrow\texttt{0}\\ \leftarrow\texttt{7}\\ \leftarrow\texttt{+}\\ \leftarrow\M\end{matrix},
+\qquad
+e_{\texttt{7}}E=(0,1,0,0)\,E=(0.9,\;0.3,\;-0.5).
+\end{equation*}
+Multiplying by a one-hot vector selects a row. Libraries implement it as an indexed lookup, but writing it
+as a product shows that $E$ is an ordinary weight matrix that receives gradients. The masked diffusion
+model has its own learned row for $\M$: ``masked'' is just another token as far as the network is concerned.
+
+\subsection{From hidden vector to logits}
+After the Transformer blocks, suppose the hidden vector at our position is $h=(0.5,\,-1.0,\,2.0)$. The output
+head $W\in\mathbb{R}^{K\times d}$, $b\in\mathbb{R}^K$ produces one score, a \emph{logit}, per token:
+\begin{equation*}
+z = Wh+b,\qquad
+\begin{pmatrix} 0.4 & 0.2 & 0.5\\ 1.0 & -0.5 & 0.5\\ -0.4 & -0.4 & 0.1\end{pmatrix}
+\begin{pmatrix}0.5\\-1.0\\2.0\end{pmatrix}+
+\begin{pmatrix}0\\0\\-0.2\end{pmatrix}=
+\begin{pmatrix}1.0\\2.0\\0.2\end{pmatrix}
+\begin{matrix}\leftarrow\texttt{0}\\ \leftarrow\texttt{7}\\ \leftarrow\texttt{+}\end{matrix}.
+\end{equation*}
+The row of $\M$ is omitted: a model should never \emph{predict} the mask, so its logit is set to $-\infty$.
+Logits are unnormalised: they can be any real number, and only their differences matter.
+
+\subsection{Softmax}
+\begin{definition}[Softmax]
+$\operatorname{softmax}(z)_k=\dfrac{e^{z_k}}{\sum_{j=1}^{K}e^{z_j}}$, \quad $k=1,\dots,K$.
+\end{definition}
+\noindent For $z=(1.0,\,2.0,\,0.2)$:
+\begin{center}\small
+\begin{tabular}{@{}lccc|c@{}}
+\toprule
+ & \texttt{0} & \texttt{7} & \texttt{+} & sum \\
+\midrule
+$z_k$ & 1.0 & 2.0 & 0.2 & \\
+$e^{z_k}$ & 2.7183 & 7.3891 & 1.2214 & 11.3287 \\
+$p_k=e^{z_k}/\textstyle\sum$ & 0.2399 & \textbf{0.6522} & 0.1078 & 1.0000 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{proposition}[Properties of softmax]\label{prop:softmax}
+(i) $p_k>0$ and $\sum_k p_k=1$, so the output is a point of the simplex $\Delta^{K-1}$.
+(ii) Shift invariance: $\operatorname{softmax}(z+c\1)=\operatorname{softmax}(z)$ for every $c\in\mathbb{R}$.
+(iii) Order is preserved: $z_i>z_j\Rightarrow p_i>p_j$, so $\arg\max_k p_k=\arg\max_k z_k$.
+(iv) A logit of $-\infty$ gives probability exactly $0$.
+\end{proposition}
+\begin{proof}
+(i) Exponentials are positive, and dividing by their sum normalises them. (ii)
+$\frac{e^{z_k+c}}{\sum_j e^{z_j+c}}=\frac{e^{c}e^{z_k}}{e^{c}\sum_j e^{z_j}}$. (iii) $\exp$ is strictly
+increasing. (iv) $e^{-\infty}=0$.
+\end{proof}
+\noindent Property (ii) is used in every implementation: computing $\operatorname{softmax}(z-\max_k z_k)$ gives
+the same result and avoids overflow in $e^{z_k}$. Property (iv) is how the mask token is excluded from the
+predictions, and also how attention hides positions (\cref{sec:attention-basics}).
+
+\subsection{Temperature}
+Dividing the logits by a temperature $T>0$ before the softmax controls how peaked the distribution is. The name comes from the Boltzmann distribution of statistical physics, which has the same form \citep{ackley1985boltzmann}; in deep learning it is used both for sampling and for knowledge distillation \citep{hinton2015distillation}:
+\begin{center}\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+ & \texttt{0} & \texttt{7} & \texttt{+} \\
+\midrule
+$T=0.5$: $\operatorname{softmax}(z/0.5)$ & 0.1164 & 0.8601 & 0.0235 \\
+$T=1$: $\operatorname{softmax}(z)$       & 0.2399 & 0.6522 & 0.1078 \\
+$T=2$: $\operatorname{softmax}(z/2)$     & 0.3013 & 0.4967 & 0.2020 \\
+\bottomrule
+\end{tabular}
+\end{center}
+As $T\to0$ all mass moves to the largest logit (one-hot, deterministic). As $T\to\infty$ the distribution
+becomes uniform (\cref{fig:simplex}). $T$ is a \emph{sampling hyperparameter}: it does not change the model.
+
+\subsection{Reading out a token: argmax or sampling}
+\emph{Greedy decoding} takes $\arg\max_k p_k=\texttt{7}$, the same answer every time. \emph{Sampling} draws
+$u\sim\mathcal{U}(0,1)$ and returns the first token whose cumulative probability exceeds $u$:
+\begin{equation*}
+F=(0.2399,\;0.8922,\;1.0000):\qquad
+u=0.15\mapsto\texttt{0},\qquad u=0.50\mapsto\texttt{7},\qquad u=0.95\mapsto\texttt{+}.
+\end{equation*}
+All the randomness of generation enters through numbers like $u$. The network itself is deterministic.
+
+\subsection{Cross-entropy, the training signal}
+If the correct token is $y$, the loss at this position is the negative log-probability of $y$. Averaged over data, it is the cross-entropy between the data distribution and the model, which upper-bounds the data entropy \citep[ch.~2]{cover2006}; minimising it is maximum-likelihood estimation \citep[\S5.5]{goodfellow2016}:
+\begin{equation*}
+\ell=-\log p_y:\qquad y=\texttt{7}\Rightarrow \ell=-\ln 0.6522=0.4273,\qquad
+y=\texttt{+}\Rightarrow \ell=-\ln 0.1078=2.2273 .
+\end{equation*}
+A perfect prediction ($p_y=1$) gives $\ell=0$. The uniform guess gives $\ln K=\ln3=1.0986$. The gradient with
+respect to the logits is $p-e_y$ (derived in \eqref{eq:ce-grad}). For $y=\texttt{7}$:
+\begin{equation*}
+\nabla_z\ell=(0.2399,\;0.6522,\;0.1078)-(0,\;1,\;0)=(0.2399,\;-0.3478,\;0.1078).
+\end{equation*}
+A gradient-descent step $z\leftarrow z-\eta\nabla_z\ell$ therefore raises the logit of the correct token and
+lowers the others, each in proportion to the probability it wrongly received.
+
+\subsection{Attention in one equation}\label{sec:attention-basics}
+Positions exchange information through attention, introduced for translation by \citet{bahdanau2015attention} and made the sole mixing mechanism of the Transformer by \citet{vaswani2017}. Each position $i$ forms a query $q_i$, and every position
+$j$ forms a key $k_j$ and a value $v_j$, all linear maps of the hidden vectors. Then
+\begin{equation}
+\mathrm{Attn}(Q,K,V)=\operatorname{softmax}\!\Big(\frac{QK^{\top}}{\sqrt{d_k}}+M\Big)V,
+\qquad M_{ij}=\begin{cases}0 & \text{if $i$ may look at $j$},\\-\infty & \text{otherwise}.\end{cases}
+\end{equation}
+Row $i$ of the softmax is a probability distribution over positions: how much $i$ reads from each $j$. The mask
+$M$ is the only architectural difference between the two model families of this primer
+(\cref{fig:attn-masks}). An AR model uses a \emph{causal} mask, so each token sees only the past. A masked
+diffusion model uses \emph{no} mask, so every position, including the masked ones, sees the whole sequence.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[font=\sffamily\scriptsize, cell/.style={minimum size=5mm, draw=white, line width=0.8pt}]
+  \def\toks{{"0","7","+","4","5"}}
+  \foreach \panel/\xo/\title in {0/0/{Causal (autoregressive)},1/5.0/{Bidirectional (masked diffusion)}}{
+    \node[font=\sffamily\small\bfseries, text=accent] at (\xo+1.25,0.85) {\title};
+    \foreach \i in {0,...,4}{
+      \pgfmathsetmacro{\t}{\toks[\i]}
+      \node[text=muted] at (\xo-0.35,-\i*0.5) {\texttt{\t}};
+      \node[text=muted] at (\xo+\i*0.5,0.4) {\texttt{\t}};
+      \foreach \j in {0,...,4}{
+        \pgfmathparse{(\panel==1 || \j<=\i) ? 1 : 0}
+        \ifnum\pgfmathresult=1
+          \node[cell, fill=babyblue] at (\xo+\j*0.5,-\i*0.5) {};
+        \else
+          \node[cell, fill=black!6] at (\xo+\j*0.5,-\i*0.5) {};
+        \fi
+      }
+    }
+    \node[text=muted] at (\xo+1.0,-2.65) {key position $j$ $\rightarrow$};
+  }
+  \node[text=muted, rotate=90] at (-0.85,-1.0) {query position $i$ $\rightarrow$};
+\end{tikzpicture}
+\caption{Attention masks. Blue: $M_{ij}=0$ (position $i$ reads position $j$). Grey: $M_{ij}=-\infty$
+(blocked, weight exactly $0$ by \cref{prop:softmax}(iv)).}
+\label{fig:attn-masks}
+\end{figure}
+
+\begin{keyidea}[Summary of the pipeline.]
+id $\to$ one-hot $\to$ row of $E$ (+ position) $\to$ attention and MLP blocks (latent vectors) $\to$ logits
+$Wh+b$ $\to$ softmax $\to$ argmax or sample. Training compares the softmax output with the correct token
+through the cross-entropy and pushes every parameter along the gradient $p-e_y$.
+\end{keyidea}

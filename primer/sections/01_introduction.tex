@@ -1,0 +1,86 @@
+% ==================================================================
+\section{Introduction}\label{sec:intro}
+
+\subsection{Motivation}\label{sec:motivation}
+Neural language models assign probabilities to sequences of tokens \citep{bengio2003nplm}. The dominant
+family, the autoregressive (AR) model, factorises the joint distribution of a sequence
+$\x=(x^1,\dots,x^L)$ with the chain rule,
+\begin{equation}\label{eq:ar}
+  p_\theta(\x) = \prod_{i=1}^{L} p_\theta\!\left(x^i \mid \x^{<i}\right),
+\end{equation}
+and implements each factor with a Transformer \citep{vaswani2017} under a causal attention mask. Scaled
+up, this recipe produced GPT-2 and GPT-3 \citep{radford2019gpt2,brown2020gpt3} and most of today's large
+language models. It has clear strengths: exact likelihoods, a simple training objective and efficient
+inference with key--value caching. It also imposes a fixed left-to-right generation order. Each token is
+committed once and conditions only on the past, so an early mistake cannot be revised, and conditioning
+on a \emph{suffix} or filling in a \emph{middle span} is unnatural.
+
+Diffusion models take a different route \citep{sohl2015,ho2020ddpm}. They define a \emph{forward}
+process that gradually destroys information and learn the \emph{reverse} process. In discrete spaces, the
+simplest corruption replaces tokens with a special mask token $\M$ \citep{austin2021d3pm}. The reverse
+model is a \emph{bidirectional} Transformer that predicts all masked tokens at once, and generation
+becomes iterative refinement: start from an entirely masked sequence and unmask it over several steps,
+in any order. Masked diffusion language models now reach scales comparable to AR models
+\citep{nie2025llada}.
+
+\begin{keyidea}[Why this matters for structured content.]
+Many editing operations on structured documents are infilling problems: changing one part of an
+exercise, repairing a fragment of \LaTeX{}, or completing a solution given its final answer. Masked
+diffusion treats every one of these as conditioning on an arbitrary subset of known positions, so no
+task-specific architecture is needed.
+\end{keyidea}
+
+\subsection{Scope and contributions}
+This document is a self-contained primer written as preparation for research on diffusion language
+models for structured, verifiable educational content. It makes four contributions.
+\begin{enumerate}[label=\textbf{C\arabic*}, leftmargin=*]
+  \item \textbf{A worked path from first principles} (\cref{part:foundations}). Tokens, embeddings, softmax,
+        cross-entropy and attention are developed with numerical examples that can be checked by hand,
+        followed by the main ways of factorising a sequence distribution.
+  \item \textbf{A unified derivation of masked diffusion} (\cref{part:diffusion}). Starting from DDPM and
+        D3PM, it derives the posterior, the continuous-time objective, the optimal denoiser and the
+        equivalence between masked diffusion and any-order autoregression, with complete proofs.
+  \item \textbf{Four controlled experiments} (\cref{part:experiments}). They verify the theory numerically
+        (E1, E2), compare masked diffusion with autoregression at equal compute over several seeds (E3), and
+        inspect the representations and sampling behaviour of a trained model (E4).
+  \item \textbf{A research agenda} (\cref{part:outlook}) for constraint-aware masked diffusion over
+        structured documents.
+\end{enumerate}
+\noindent The theoretical material summarises published work and is cited throughout. The experiments,
+figures and their interpretation are original to this document and run on a laptop. Code and
+reproduction instructions are listed in \cref{app:repro}.
+
+\subsection{Organisation}
+\Cref{part:foundations} (\cref{sec:basics,sec:concepts,sec:factorisations}) covers the foundations.
+\Cref{part:diffusion} (\cref{sec:history,sec:ddpm,sec:d3pm,sec:mdm,sec:sampling}) develops diffusion from its
+continuous origins to masked diffusion language models. \Cref{part:experiments}
+(\cref{sec:methodology,sec:experiments}) reports the experiments. \Cref{part:outlook}
+(\cref{sec:discussion,sec:outlook,sec:conclusion}) discusses limitations and future work. Notation is
+summarised in \cref{tab:notation}.
+
+\begin{table}[h]
+\centering\small
+\caption{Notation.}
+\label{tab:notation}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+Symbol & Meaning \\
+\midrule
+$\mathcal{V}$, $K$ & vocabulary and its size \\
+$\M$ & the mask token \\
+$\x=(x^1,\dots,x^L)$ & a sequence of $L$ tokens; $\x^{<i}$ are the tokens before position $i$ \\
+$e_v\in\{0,1\}^K$ & one-hot vector of token $v$ \\
+$\Delta^{K-1}$ & probability simplex $\{p\in\mathbb{R}^K: p_k\ge0,\ \sum_k p_k=1\}$ \\
+$E,\ P,\ W,\ b$ & token embeddings, positional embeddings, output weights and bias \\
+$h^{(\ell)}$, $d$ & hidden (latent) vectors after block $\ell$, and their width \\
+$z$, $p_\theta$ & logits and the model's predicted distribution \\
+$\theta$ & all learned parameters \\
+$\x_0$, $\x_t$ & clean data and its corrupted version at noise level $t$ \\
+$q$ & forward (noising) process, fixed \\
+$\alpha_t$ & probability that a token is still clean at time $t\in[0,1]$ \\
+$Q_t$, $\bar Q_t$ & one-step and cumulative transition matrices (discrete time) \\
+$\1$ & vector of ones; $\1[\cdot]$ is the indicator function \\
+$T$ & sampling temperature (also the number of discrete steps, clear from context) \\
+\bottomrule
+\end{tabularx}
+\end{table}

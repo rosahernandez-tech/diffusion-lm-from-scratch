@@ -1,0 +1,212 @@
+% ==================================================================
+\section{Masked diffusion language models}\label{sec:mdm}
+
+\subsection{Continuous-time forward process}
+Let $\alpha_t\in[0,1]$ be a decreasing schedule on $t\in[0,1]$ with $\alpha_0=1$ and
+$\alpha_1=0$. Each position is corrupted independently:
+\begin{equation}\label{eq:mdm-forward}
+  q(x_t^i\mid x_0^i) = \Cat\!\big(x_t^i;\;\alpha_t\,x_0^i + (1-\alpha_t)\,e_{\M}\big).
+\end{equation}
+A token is therefore either still clean (probability $\alpha_t$) or masked. It is never
+replaced by another word. LLaDA uses the linear schedule $\alpha_t = 1-t$, so $t$ is simply
+the masking ratio.
+
+\subsection{Posterior}
+\begin{proposition}\label{prop:posterior}
+For $0\le s<t\le 1$,
+\begin{equation}
+  q(x_s\mid x_t,x_0) =
+  \begin{cases}
+    \delta_{x_t}, & x_t\neq\M \quad\text{(unmasked tokens stay fixed)},\\[3pt]
+    \dfrac{1-\alpha_s}{1-\alpha_t}\,e_{\M} + \dfrac{\alpha_s-\alpha_t}{1-\alpha_t}\,x_0, & x_t=\M .
+  \end{cases}
+\end{equation}
+\end{proposition}
+\noindent A short derivation is given in \cref{app:posterior}. Two structural facts follow.
+Once a token is unmasked it is never changed again (\emph{carry-over unmasking}), and a
+masked token either stays masked or is revealed as its \emph{clean} value.
+
+\subsection{Training objective}
+Parameterise the reverse process by a network $p_\theta(x_0^i\mid\x_t)$ that predicts the
+clean token at every masked position. In the limit $T\to\infty$, the bound \eqref{eq:elbo}
+becomes \citep{sahoo2024mdlm,shi2024md4,ou2025radd}
+\begin{equation}\label{eq:nelbo}
+  \mathcal{L}(\theta) = \int_0^1 \frac{-\alpha_t'}{1-\alpha_t}\;
+  \E_{q(\x_t\mid\x_0)}\!\left[\sum_{i=1}^{L}\1[x_t^i=\M]\,\big(-\log p_\theta(x_0^i\mid\x_t)\big)\right]dt
+  \;\ge\; -\log p_\theta(\x_0).
+\end{equation}
+Each ingredient has a plain reading. The integral averages over noise levels $t$. The expectation draws a
+corrupted copy $\x_t$ of the sentence. The indicator $\1[x_t^i=\M]$ keeps only the masked positions, and
+$-\log p_\theta(x_0^i\mid\x_t)$ is the cross-entropy of \cref{sec:basics} at each of them. The factor in front
+is the weight given to level $t$. The full derivation is in \cref{app:posterior}. With $\alpha_t=1-t$ we have
+$\alpha_t'=-1$, so $-\alpha_t'/(1-\alpha_t)=1/(1-(1-t))=1/t$. Since $t\sim\mathcal{U}(0,1)$ has density $1$,
+$\int_0^1(\cdots)\,dt=\E_{t\sim\mathcal{U}(0,1)}[\cdots]$, which gives the LLaDA objective
+\citep{nie2025llada}:
+\begin{equation}\label{eq:llada}
+  \boxed{\;\mathcal{L}(\theta) = -\,\E_{t\sim\mathcal{U}(0,1)}\,\E_{\x_0,\x_t}
+  \left[\frac{1}{t}\sum_{i=1}^{L}\1[x_t^i=\M]\,\log p_\theta(x_0^i\mid\x_t)\right].\;}
+\end{equation}
+
+\begin{keyidea}[Interpretation.]
+\Cref{eq:llada} is a masked-language-modelling loss averaged over \emph{all} masking
+ratios $t\in(0,1)$, with each ratio weighted by $1/t$. Why $1/t$? At level $t$ each of the $L$ positions is
+masked with probability $t$, so the number of masked tokens $N_t=\sum_i\1[x_t^i=\M]$ has mean $\E[N_t]=tL$.
+Hence $\E\big[\tfrac1t N_t\big]=\tfrac1t\cdot tL=L$ for every $t$: the weight cancels the number of terms, so
+every noise level contributes equally on average (verified in \cref{fig:e1}). BERT instead uses a fixed ratio of 15\% and does not define a
+generative model with a likelihood bound.
+\end{keyidea}
+
+\paragraph{A worked example with real numbers}
+Take the clean sequence $\x_0=$ \WorkedXzero{} and a noise level $t=0.4$. The forward process
+masked 4 of the 9 positions; the expectation is $tL=3.6$. This gives $\x_t=$ \WorkedXt{}.
+\Cref{tab:worked} shows what the trained model of E4 predicts at each masked position.
+
+\begin{table}[h]
+\centering\small
+\caption{One evaluation of the loss \eqref{eq:llada} with the E4 model. The last column is the
+target component of the logit gradient $p_\theta-e_y$ from \eqref{eq:ce-grad}.}
+\label{tab:worked}
+\begin{tabular}{@{}cccccc@{}}
+\toprule
+Position & Target $x_0^i$ & $p_\theta(x_0^i\mid\x_t)$ & Runner-up & $-\log p_\theta$ & $\partial\ell/\partial z_{y}$ \\
+\midrule
+\WorkedRows
+\midrule
+\multicolumn{4}{@{}l}{Sum of cross-entropies over masked positions} & \WorkedSumCE & \\
+\multicolumn{4}{@{}l}{Loss contribution $\frac{1}{tL}\sum_i(\cdots)$ with $t=0.4$, $L=9$} & \WorkedLoss & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent The table is instructive. Position 7 (hundreds digit) is predicted with near certainty: with
+\texttt{0?+4?}, the sum cannot reach 100. Positions 2, 5 and 9 each receive roughly uniform
+probability ($\approx0.1$) over the ten digits. The model is \emph{right} to be uncertain: the units of
+$a$, $b$ and $a+b$ are determined only \emph{jointly}, and each one alone can be anything. The model
+outputs one marginal distribution per position, so it cannot represent the constraint
+$\text{(units of }a) + \text{(units of }b) \equiv \text{(units of }a+b) \pmod{10}$ in a single step. This is
+why such tokens must be decoded sequentially, conditioning each on the others, and why
+\cref{fig:e4-traj}(b) could produce an inconsistent equation.
+
+\noindent The unmasked positions contribute nothing to the loss and receive no direct gradient. They
+matter only as context, through attention.
+
+\paragraph{Other schedules}
+For a general schedule the weight is $w(t)=-\alpha_t'/(1-\alpha_t)$. For the cosine schedule
+$\alpha_t=\cos(\pi t/2)$ the chain rule gives $\alpha_t'=-\tfrac{\pi}{2}\sin(\pi t/2)$, so
+$w_{\cos}(t)=\frac{\frac{\pi}{2}\sin(\pi t/2)}{1-\cos(\pi t/2)}$. To see its behaviour near $t=0$, write
+$x=\pi t/2$ and use the Taylor expansions $\sin x= x+O(x^3)$ and $1-\cos x=\tfrac{x^2}{2}+O(x^4)$:
+\begin{equation}
+  w_{\cos}(t)\approx\frac{\tfrac{\pi}{2}\,x}{x^2/2}=\frac{\pi}{x}=\frac{\pi}{\pi t/2}=\frac{2}{t}.
+\end{equation}
+All schedules put very large weight on low noise levels, where few tokens are masked
+(\cref{fig:weights}). Yet the schedule does not change the objective \citep{sahoo2024mdlm,shi2024md4}. The key observation is that
+$t$ enters the expectation in \eqref{eq:nelbo} \emph{only} through $\alpha_t$: each token is kept with
+probability $\alpha_t$. Write the expectation as $g(\alpha_t)$ for a function $g$ that does not depend on the
+schedule, and substitute $u=\alpha_t$, so $du=\alpha_t'\,dt$. When $t$ goes from $0$ to $1$, $u$ goes from
+$1$ to $0$:
+\begin{equation*}
+\int_0^1\frac{-\alpha_t'}{1-\alpha_t}\,g(\alpha_t)\,dt
+=\int_{1}^{0}\frac{-1}{1-u}\,g(u)\,du
+=\int_0^1\frac{1}{1-u}\,g(u)\,du
+\why{swap the limits, absorbing the minus sign}.
+\end{equation*}
+The right-hand side contains no trace of the schedule: every decreasing $\alpha_t$ from $1$ to $0$ gives the
+same value. In practice the schedule only changes \emph{which} $t$ values the Monte Carlo estimate samples,
+and therefore its variance.
+
+\begin{figure}[htbp]
+  \centering\includegraphics[width=0.55\linewidth]{figures/e5_schedule_weights.pdf}
+  \caption{NELBO weight $w(t)=-\alpha_t'/(1-\alpha_t)$ for three schedules (log scale). All weights diverge at $t\to0$, where few tokens are masked.}
+  \label{fig:weights}
+\end{figure}
+
+\paragraph{What the optimal denoiser is}
+\begin{proposition}[Optimal denoiser]\label{prop:optimal}
+For a fixed noisy input $\x_t$ and a masked position $i$, the expected loss
+$\E_{\x_0\mid\x_t}\big[-\log p_\theta(x_0^i\mid\x_t)\big]$ is minimised by
+$p_\theta(\cdot\mid\x_t)=p_{\mathrm{data}}\big(x_0^i=\cdot\;\big|\;\text{unmasked tokens of }\x_t\big)$,
+which does not depend on $t$.
+\end{proposition}
+\begin{proof}
+\emph{(i) Gibbs' inequality.} For distributions $p$ and $q$ on $\mathcal{V}$,
+$\E_{y\sim p}[-\log q(y)] = H(p) + \KL(p\,\|\,q) \ge H(p)$, with equality iff $q=p$. So the minimiser is the
+true conditional $q(x_0^i\mid\x_t)$.
+\emph{(ii) The conditional does not depend on $t$.} Positions are corrupted independently, so
+$q(\x_t\mid\x_0)=\prod_j q(x_t^j\mid x_0^j)$, and by \eqref{eq:mdm-forward} each factor is
+\begin{center}\small
+\begin{tabular}{@{}lc@{}}
+\toprule
+case & $q(x_t^j\mid x_0^j)$ \\
+\midrule
+$x_t^j=\M$ (masked) & $1-\alpha_t$ \\
+$x_t^j=x_0^j$ (kept) & $\alpha_t$ \\
+$x_t^j\notin\{\M,x_0^j\}$ (impossible) & $0$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+Let $m$ be the number of masked positions of $\x_t$. For every $\x_0$ that agrees with $\x_t$ on the unmasked
+positions, the product is the same number $c=(1-\alpha_t)^m\alpha_t^{L-m}$. For every other $\x_0$ it is $0$.
+Bayes' rule then gives
+\begin{equation*}
+q(\x_0\mid\x_t)=\frac{q(\x_t\mid\x_0)\,p_{\mathrm{data}}(\x_0)}{\sum_{\x_0'}q(\x_t\mid\x_0')\,p_{\mathrm{data}}(\x_0')}
+=\frac{c\;p_{\mathrm{data}}(\x_0)\,\1[\x_0\text{ agrees}]}{c\sum_{\x_0'\text{ agrees}}p_{\mathrm{data}}(\x_0')},
+\end{equation*}
+and $c$, the only place where $t$ appears, cancels. What remains is the data distribution restricted to
+sentences that match the visible tokens. Summing over the values of the other masked positions gives the
+claim for the single position $i$.
+\end{proof}
+\noindent This is why LLaDA needs no time input \citep{ou2025radd}: the network only has to learn
+``given the visible tokens, what is the distribution of each hidden token?''. It is the
+masked-language-modelling question, asked at every masking ratio.
+
+\subsection{Masked diffusion is any-order autoregression}
+The objective \eqref{eq:llada} looks very different from the AO-ARM objective \eqref{eq:aoarm}: one
+integrates over continuous noise levels with weight $1/t$, the other averages over permutations. They are,
+however, the same quantity \citep{hoogeboom2022ardm,ou2025radd}.
+
+\begin{proposition}[Masked diffusion $=$ AO-ARM]\label{prop:aoarm}
+Fix $\x_0$ and write $\ell_i(S)=-\log p_\theta(x_0^i\mid\x_{0,S^c})$ for the loss of predicting position $i$
+when the positions in $S$ are masked. With the linear schedule,
+\begin{equation}
+  \underbrace{\E_{t\sim\mathcal{U}(0,1)}\,\E_{\x_t}\Big[\frac1t\sum_{i}\1[x_t^i=\M]\,\ell_i(S_t)\Big]}_{\text{masked diffusion, \eqref{eq:llada}}}
+  \;=\;\sum_{k=1}^{L}\E_{|S|=k}\Big[\frac1k\sum_{i\in S}\ell_i(S)\Big]
+  \;=\;\underbrace{\E_{\sigma}\Big[\sum_{j=1}^{L}\ell_{\sigma(j)}\big(S_j^{\sigma}\big)\Big]}_{\text{AO-ARM, \eqref{eq:aoarm}}},
+\end{equation}
+where $S_t$ is the set of masked positions of $\x_t$, $S$ is a uniformly random subset of size $k$, and
+$S_j^\sigma=\{\sigma(j),\dots,\sigma(L)\}$ is the set still hidden at step $j$ of order $\sigma$.
+\end{proposition}
+\begin{proof}
+\emph{Left equality.} Fix $t$. Each position is masked independently with probability $t$, so the number of
+masked positions $k$ is $\mathrm{Binomial}(L,t)$: $P(k)=\binom{L}{k}t^k(1-t)^{L-k}$. Given $k$, every subset
+of size $k$ is equally likely, because each has the same probability $t^k(1-t)^{L-k}$. We can therefore draw
+$\x_t$ in two stages, first $k$ and then $S$ uniform of size $k$, and the inner expectation becomes
+$\sum_k P(k)\,\E_{|S|=k}[\cdots]$. Inserting this, moving $\frac1t$ inside, using $\frac1t\,t^k=t^{k-1}$ and
+exchanging the (finite) sum with the integral,
+\begin{equation*}
+\int_0^1\frac1t\sum_{k=0}^{L}\binom{L}{k}t^k(1-t)^{L-k}\,\E_{|S|=k}\Big[\sum_{i\in S}\ell_i(S)\Big]dt
+=\sum_{k=1}^{L}\binom{L}{k}\,\underbrace{\int_0^1 t^{k-1}(1-t)^{L-k}dt}_{B(k,\,L-k+1)}\;\E_{|S|=k}\Big[\sum_{i\in S}\ell_i(S)\Big].
+\end{equation*}
+The $k=0$ term vanishes because the inner sum is empty. With the Beta function
+$B(k,L-k+1)=\frac{(k-1)!\,(L-k)!}{L!}$,
+\begin{equation*}
+\binom{L}{k}B(k,L-k+1)=\frac{L!}{k!\,(L-k)!}\cdot\frac{(k-1)!\,(L-k)!}{L!}=\frac{(k-1)!}{k!}=\frac1k .
+\end{equation*}
+(The Beta formula follows from $B(a,b)=\Gamma(a)\Gamma(b)/\Gamma(a+b)$ and $\Gamma(n)=(n-1)!$. For $L=2$:
+$k=1$ gives $2\int_0^1(1-t)\,dt=2\cdot\tfrac12=1$ and $k=2$ gives $\int_0^1 t\,dt=\tfrac12$, as claimed.)
+\emph{Right equality.} Under a uniformly random permutation, the hidden set $S_j^\sigma$ at step $j$ is a
+uniformly random subset of size $k=L-j+1$ (every position is equally likely to be among the last $k$), and
+the position revealed next, $\sigma(j)$, is uniform within it. Averaging over the $k$ equally likely choices
+of the revealed position gives the factor $\frac1k\sum_{i\in S}$. Hence $\E_\sigma[\ell_{\sigma(j)}(S_j^\sigma)]=\E_{|S|=k}\big[\frac1k\sum_{i\in S}\ell_i(S)\big]$, and
+summing over $j$ (equivalently over $k=1,\dots,L$) gives the middle expression.
+\end{proof}
+\noindent \emph{Consequences.} (i) Masked diffusion inherits the likelihood interpretation of AO-ARMs. (ii)
+The ``$1/t$'' weight is nothing mysterious: it is exactly what turns a Binomial number of masks into a
+\emph{uniform} average over the $L$ steps of a random generation order. (iii) What diffusion adds at
+generation time is the option to unmask \emph{several} tokens per step (\cref{sec:sampling}). This is
+where speed comes from, and also where errors come from when the tokens are dependent (\cref{tab:worked}).
+The identity $\binom{L}{k}B(k,L-k+1)=1/k$ is checked numerically in E1.
+
+\paragraph{Conditional training}
+For supervised fine-tuning on prompt--response pairs $(\mathbf{p},\mathbf{r})$, only
+response tokens are masked and the prompt is always visible. The model therefore learns
+$p_\theta(\mathbf{r}\mid\mathbf{p})$ with the same loss.

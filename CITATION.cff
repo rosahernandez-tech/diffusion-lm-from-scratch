@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use this material, please cite it as below."
+title: "Diffusion Language Models: A Primer on Foundations, History and First Experiments"
+authors:
+  - family-names: "Hernández Gómez"
+    given-names: "Rosa"
+date-released: 2026-12-19
+version: 0.1.0
+license: MIT
+repository-code: "https://github.com/rosahernandez-tech/diffusion-lm-from-scratch"

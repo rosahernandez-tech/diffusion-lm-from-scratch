@@ -1,0 +1,13 @@
+% ==================================================================
+\section{Conclusion}\label{sec:conclusion}
+
+This primer developed masked diffusion language models from first principles. Starting from tokens,
+softmax and attention, it derived the forward process, the posterior, the continuous-time objective
+and the optimal denoiser, and showed that the masked diffusion objective equals that of any-order
+autoregression. Four laptop-scale experiments confirmed the derivations to machine precision, and showed
+that, compared with an autoregressive model of identical size, a masked diffusion model converges about six
+times more slowly and generates valid sequences from scratch less reliably, but solves infilling natively and
+cheaply. They also showed that it represents arithmetic structure in its latent space, and that it fails
+predictably when it decodes jointly constrained tokens in parallel. The last observation connects directly
+to the research agenda: if a validator can tell the sampler which tokens are inconsistent, masked
+diffusion may become a practical engine for generating and editing structured, verifiable content.

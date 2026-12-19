@@ -1,0 +1,60 @@
+% ==================================================================
+\section{Sampling}\label{sec:sampling}
+
+Sampling discretises $t$ from $1$ to $0$ in $N$ steps. At each step the model predicts
+every masked token in parallel. Some predictions are committed and the rest are re-masked
+(\cref{alg:sampling}).
+
+\begin{algorithm}[h]
+\caption{Masked diffusion sampling with remasking}\label{alg:sampling}
+\begin{algorithmic}[1]
+\Require prompt $\mathbf{p}$, answer length $L$, steps $N$, model $p_\theta$, strategy $\in\{\textsc{random},\textsc{low-confidence}\}$
+\State $\x \gets [\,\mathbf{p};\, \M^{L}\,]$
+\For{$k = N, N-1, \dots, 1$} \Comment{$t=k/N \rightarrow s=(k-1)/N$}
+  \State $\hat x^i,\ c^i \gets \arg\max_v p_\theta(v\mid\x),\ \max_v p_\theta(v\mid\x)$ for every masked $i$
+  \State $n_s \gets \lfloor L\,(1-\alpha_s)\rfloor$ \Comment{tokens that must remain masked}
+  \If{strategy is \textsc{low-confidence}} keep the $n_s$ \emph{least confident} positions masked
+  \Else\ keep $n_s$ masked positions chosen \emph{uniformly at random}
+  \EndIf
+  \State write $\hat x^i$ into all other masked positions
+\EndFor
+\State \Return $\x$
+\end{algorithmic}
+\end{algorithm}
+
+\begin{itemize}
+  \item \textbf{Random remasking} follows the true reverse process of
+        \cref{prop:posterior}, since each masked token is revealed with the same probability.
+  \item \textbf{Low-confidence remasking} \citep{chang2022maskgit,ghazvininejad2019}
+        is a heuristic that commits easy tokens first. It is often better in practice.
+        LLaDA uses it, together with a \emph{semi-autoregressive} variant that generates
+        left-to-right blocks.
+  \item \textbf{Steps vs.\ quality.} $N=L$ commits one token per step. $N<L$ commits
+        several tokens in parallel, which is faster but assumes they are conditionally
+        independent given the context.
+  \item \textbf{Costs.} Bidirectional attention prevents standard key--value caching, and
+        the output length must be chosen in advance. Block diffusion
+        \citep{arriola2025bd3} addresses both limitations.
+\end{itemize}
+
+\subsection{The cost of parallel decoding}\label{sec:parallel-error}
+Suppose two masked positions $i,j$ are revealed in the same step. The sampler draws from the product of
+marginals $p_\theta(x^i\mid\x_t)\,p_\theta(x^j\mid\x_t)$, while the data follow the joint
+$p(x^i,x^j\mid\x_t)$. The gap between them is exactly the conditional mutual information:
+\begin{equation}\label{eq:parallel-kl}
+  \KL\Big(p(x^i,x^j\mid\x_t)\,\Big\|\,p(x^i\mid\x_t)\,p(x^j\mid\x_t)\Big)=I(x^i;x^j\mid\x_t)
+\end{equation}
+\citep[\S2.6]{cover2006}. Parallel decoding is therefore exact when the remaining tokens are conditionally
+independent given the context, as for the answer digits of \texttt{aa+bb=???}, and it is lossy when they
+share information, as for the two operands of \texttt{??+??=100}. Low-confidence remasking reduces the
+error heuristically: tokens with near-deterministic marginals carry little mutual information with the
+rest. E4 (\cref{sec:e4}) measures both cases.
+
+\subsection{Temperature, truncation and guidance}
+Each reveal is a categorical draw, so every technique from autoregressive decoding applies per position.
+Temperature rescales the logits (\cref{sec:basics}). Nucleus (top-$p$) sampling keeps the smallest set of
+tokens whose probability exceeds $p$, avoiding the unreliable tail \citep{holtzman2020nucleus}.
+Classifier-free guidance \citep{ho2022cfg} combines a conditional and an unconditional prediction,
+$\tilde z = (1+w)\,z(\x_t,c)-w\,z(\x_t,\varnothing)$, to strengthen the effect of a condition $c$. LLaDA
+uses it for instruction following \citep{nie2025llada}. For structured content, $c$ could be a topic or a
+difficulty level (\cref{sec:outlook}).

@@ -1,0 +1,15 @@
+{
+  "_note": "First E3 run (2026-12-19, ~13:35, i.i.d. t, seed 0, MPS). Copied verbatim from the console output of e3_tiny_mdm_vs_ar.py; the JSON file was later overwritten by an identical-configuration rerun that reached 100%. The training-loss history was not saved for this run.",
+  "train_seconds": {"ar": 165.3038718700409, "mdm": 165.88914728164673},
+  "final_loss": {"ar": 1.0228, "mdm": 1.0820},
+  "T1_ar": {"valid": 0.9995, "novel_valid": 0.177, "unique": 0.9025},
+  "T1_mdm": {"valid": 0.2455, "novel_valid": 0.057, "unique": 0.984},
+  "T2_ar": 0.9990000128746033,
+  "T2_mdm": 0.4860000014305115,
+  "T3_mdm": 0.6079999804496765,
+  "T3_ar_scoring": 1.0,
+  "T2_steps_sweep": {
+    "low_confidence": {"1": 0.2370000034570694, "2": 0.47600001096725464, "3": 0.4860000014305115},
+    "random": {"1": 0.2370000034570694, "2": 0.3190000057220459, "3": 0.3319999873638153}
+  }
+}

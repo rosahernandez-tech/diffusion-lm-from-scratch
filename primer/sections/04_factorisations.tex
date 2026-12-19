@@ -1,0 +1,71 @@
+% ==================================================================
+\section{Four ways to model a sequence}\label{sec:factorisations}
+
+A language model must represent a distribution over $K^L$ sequences. Writing it down directly is
+impossible, so every model \emph{factorises} it into conditionals that a network can output. The choice of
+conditionals determines what the model can be asked at generation time. This section compares four
+choices (\cref{tab:factorisations}). \Cref{sec:mdm} will show that masked diffusion coincides with the
+fourth one.
+
+\subsection{Autoregressive models}
+For any fixed order, the chain rule \eqref{eq:ar} is an \emph{exact} identity, so training by maximum
+likelihood,
+\begin{equation}
+  \mathcal{L}_{\mathrm{AR}}(\theta)=\E_{\x\sim p_{\mathrm{data}}}\Big[-\sum_{i=1}^{L}\log p_\theta(x^i\mid\x^{<i})\Big],
+\end{equation}
+minimises the exact negative log-likelihood. By Gibbs' inequality \citep{cover2006}, its minimiser is the
+data distribution. The price is that the model only ever learns conditionals of the form ``next token given
+the past''.
+
+\subsection{Masked language models}
+BERT \citep{devlin2019bert} hides a random subset $S$ of about $15\%$ of the positions and predicts them from
+the rest:
+\begin{equation}
+  \mathcal{L}_{\mathrm{MLM}}(\theta)=\E_{\x}\,\E_{S}\Big[-\sum_{i\in S}\log p_\theta(x^i\mid\x_{S^{c}})\Big].
+\end{equation}
+The predictions are bidirectional, but this is \emph{not} a likelihood. The masked positions are predicted
+independently of each other, and only one masking ratio is ever seen. Turning an MLM into a generator
+requires heuristics such as Gibbs-like resampling \citep{wang2019bertmouth} or iterative
+mask-predict decoding \citep{ghazvininejad2019}.
+
+\subsection{Permutation and any-order autoregressive models}
+The chain rule holds for \emph{every} ordering $\sigma$ of the positions:
+\begin{equation}
+  \log p(\x)=\sum_{j=1}^{L}\log p\big(x^{\sigma(j)}\mid \x^{\sigma(<j)}\big)\qquad\text{for every permutation }\sigma.
+\end{equation}
+Any-order autoregressive models (AO-ARMs) train one network for all orders at once by averaging over
+uniformly random permutations \citep{uria2014nade,yang2019xlnet,hoogeboom2022ardm,shih2022aoarm}:
+\begin{equation}\label{eq:aoarm}
+  \mathcal{L}_{\mathrm{AO}}(\theta)=\E_{\x}\,\E_{\sigma\sim\mathcal{U}(S_L)}\Big[-\sum_{j=1}^{L}\log p_\theta\big(x^{\sigma(j)}\mid\x^{\sigma(<j)}\big)\Big].
+\end{equation}
+At step $j$ the network sees an arbitrary set of revealed positions and predicts one hidden position. It
+therefore learns exactly the conditionals that infilling needs. For each fixed $\sigma$, the inner sum is the
+exact negative log-likelihood of an AR model with that order, so by Jensen's inequality
+$\mathcal{L}_{\mathrm{AO}}$ upper-bounds the negative log-likelihood of the mixture over orders. If the
+network's conditionals are mutually consistent, all orders define the same distribution and the bound is
+tight.
+
+\subsection{Masked diffusion models}
+Masked diffusion models \citep{austin2021d3pm,sahoo2024mdlm,shi2024md4,nie2025llada} mask a random
+\emph{fraction} $t\sim\mathcal{U}(0,1)$ of the positions and weight the loss by $1/t$
+(\cref{sec:mdm}). The network is the same bidirectional predictor as in an MLM. The difference lies in the
+\emph{distribution of masking patterns} and the \emph{weighting}, which together turn the objective into a
+likelihood bound. \Cref{prop:aoarm} shows that the result is exactly the AO-ARM objective
+\eqref{eq:aoarm}.
+
+\begin{table}[h]
+\centering\small
+\caption{Four ways to model a sequence. ``Likelihood'' indicates whether the training loss is the
+negative log-likelihood or a bound on it.}
+\label{tab:factorisations}
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}Xcc@{}}
+\toprule
+Model & Conditionals learned & Generation & Likelihood & Infilling \\
+\midrule
+AR \citep{radford2019gpt2} & $p(x^i\mid\x^{<i})$ & left to right, 1 token/step & exact & no \\
+MLM \citep{devlin2019bert} & $p(x^i\mid\x_{S^c})$, $|S|\approx0.15L$ & heuristic & no & partial \\
+AO-ARM \citep{uria2014nade,shih2022aoarm} & $p(x^i\mid\x_{S^c})$, all $S$ & any order, 1 token/step & bound & yes \\
+Masked diffusion \citep{nie2025llada} & $p(x^i\mid\x_{S^c})$, all $S$ & any order, many tokens/step & bound & yes \\
+\bottomrule
+\end{tabularx}
+\end{table}

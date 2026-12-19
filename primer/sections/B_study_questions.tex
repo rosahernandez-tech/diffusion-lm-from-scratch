@@ -1,0 +1,9 @@
+\section{Study questions}
+\begin{enumerate}
+  \item Count the parameters of a model with $d=256$, $N=6$, $K=32\,000$ and $L=512$. Which component dominates, and why does that change for large vocabularies?
+  \item Why does BERT's objective not define a generative model, whereas \eqref{eq:llada} does?
+  \item Near $t=0$ the cosine weight behaves like $2/t$ and the linear one like $1/t$. Why does this not mean that the two schedules optimise different objectives? (Hint: change variables $u=\alpha_t$.)
+  \item Why does the uniform kernel allow a token to change after it has been ``decoded'', but the absorbing kernel does not?
+  \item In E3, a converged MDM completes \texttt{aa+bb=???} with a single sampling step ($\EstepOne\%$). Why is parallel decoding safe here, and when would it fail?
+  \item Why can a bidirectional model not reuse a key--value cache across denoising steps?
+\end{enumerate}

@@ -1,0 +1,118 @@
+% ==================================================================
+\section{Discrete diffusion: D3PM}\label{sec:d3pm}
+
+D3PM \citep{austin2021d3pm} applies the recipe of \cref{sec:ddpm} to tokens. This section builds it in
+four steps: a notation for ``a token as a probability vector'', one noising step, many noising steps, and
+the posterior. The absorbing (mask) kernel then turns out to be exactly masked diffusion.
+
+\subsection{Notation: distributions over a vocabulary}
+Each token takes one of $K$ values. We write a token as a one-hot \emph{row} vector $x\in\{0,1\}^K$ and a
+distribution over the vocabulary as a probability row vector $\pi\in\Delta^{K-1}$ (\cref{sec:basics}).
+$\Cat(x;\pi)$ denotes the categorical distribution: the probability that the token is $x$ equals
+$\pi_x = \pi x^{\top}$, the entry of $\pi$ at the position of the 1 in $x$.
+
+\subsection{One noising step: a transition matrix}
+A random change of token is described by a $K\times K$ matrix $Q_t$ with entries
+\begin{equation}
+  [Q_t]_{ij}=q(x_t=j\mid x_{t-1}=i).
+\end{equation}
+Row $i$ answers the question ``if the token is $i$ now, what is it after one step?'', so every row sums to $1$.
+Multiplying the one-hot row $x_{t-1}$ by $Q_t$ selects that row:
+\begin{equation}\label{eq:d3pm-step}
+  q(x_t\mid x_{t-1})=\Cat\big(x_t;\;x_{t-1}Q_t\big).
+\end{equation}
+
+\subsection{Many steps: products of matrices}
+To go from $x_0$ to $x_2$ we sum over the unknown intermediate token $x_1=k$:
+\begin{equation*}
+  q(x_2=j\mid x_0=i)=\sum_k q(x_1=k\mid x_0=i)\,q(x_2=j\mid x_1=k)=\sum_k [Q_1]_{ik}[Q_2]_{kj}=[Q_1Q_2]_{ij}.
+\end{equation*}
+This is the definition of matrix multiplication. Repeating the argument,
+\begin{equation}\label{eq:d3pm-marg}
+  q(x_t\mid x_0)=\Cat\big(x_t;\;x_0\bar Q_t\big),\qquad \bar Q_t=Q_1Q_2\cdots Q_t .
+\end{equation}
+
+\subsection{The posterior}
+The reverse process needs $q(x_{t-1}\mid x_t,x_0)$: ``given the clean token and the noisy token at step $t$,
+what was the token at step $t-1$?''. Fix a candidate value $x_{t-1}=k$. Then
+\begin{align}
+q(x_{t-1}=k\mid x_t,x_0)
+ &=\frac{q(x_t\mid x_{t-1}=k,x_0)\;q(x_{t-1}=k\mid x_0)}{q(x_t\mid x_0)}
+   \why{Bayes' rule, everything conditioned on $x_0$}\notag\\
+ &=\frac{q(x_t\mid x_{t-1}=k)\;q(x_{t-1}=k\mid x_0)}{q(x_t\mid x_0)}
+   \why{Markov: $x_t$ depends only on $x_{t-1}$}\notag\\
+ &=\frac{[Q_t]_{k,x_t}\;[x_0\bar Q_{t-1}]_k}{x_0\bar Q_t\,x_t^{\top}}
+   \why{\eqref{eq:d3pm-step}, \eqref{eq:d3pm-marg}}.\label{eq:d3pm-post-k}
+\end{align}
+The numerator has one factor per candidate $k$. Collecting all $k$ into a row vector, $[Q_t]_{k,x_t}$ is the
+column $x_t$ of $Q_t$, written as the row $x_tQ_t^{\top}$, and $\odot$ is the entrywise product:
+\begin{equation}\label{eq:d3pm-post}
+  q(x_{t-1}\mid x_t,x_0) = \Cat\!\left(x_{t-1};\;
+     \frac{x_t Q_t^{\top}\odot x_0\bar Q_{t-1}}{x_0\bar Q_t x_t^{\top}}\right).
+\end{equation}
+In words, the probability of each candidate is (how likely it was to produce $x_t$) $\times$ (how likely it
+was to arise from $x_0$), renormalised.
+
+\subsection{Two kernels}
+Let $\1$ be the all-ones column vector and $e_{\M}$ the one-hot row of the mask token.
+\begin{align}
+  \text{uniform:}\quad   & Q_t = (1-\beta_t)I + \tfrac{\beta_t}{K}\1\1^{\top}, \\
+  \text{absorbing:}\quad & Q_t = (1-\beta_t)I + \beta_t\,\1 e_{\M}^{\top}.
+\end{align}
+Read row by row. In the uniform kernel, with probability $1-\beta_t$ the token is kept, and with probability
+$\beta_t$ it is redrawn uniformly ($\1\1^{\top}/K$ has every entry equal to $1/K$). In the absorbing kernel,
+$\1 e_{\M}^{\top}$ is the matrix whose every row is $e_{\M}$: with probability $\beta_t$ the token jumps
+to $\M$. The row of $\M$ itself is $(1-\beta_t)e_{\M}+\beta_te_{\M}=e_{\M}$, so a masked token stays masked.
+Run long enough, the uniform kernel ends at the uniform distribution and the absorbing kernel at
+``everything masked'' (\cref{fig:e2}).
+
+The reverse model replaces the unknown $x_0$ by the network's prediction and averages the posterior over it,
+$p_\theta(x_{t-1}\mid x_t)=\sum_{\tilde x_0} q(x_{t-1}\mid x_t,\tilde x_0)\,\tilde p_\theta(\tilde x_0\mid x_t)$.
+\citet{austin2021d3pm} noted that the absorbing kernel connects diffusion to BERT-style masked language
+models, and that it worked best on text.
+
+\begin{proposition}[Absorbing kernel in closed form]\label{prop:absorbing}
+For the absorbing kernel, $\bar Q_t = \bar\alpha_t I + (1-\bar\alpha_t)\,\1 e_{\M}^{\top}$ with
+$\bar\alpha_t=\prod_{s=1}^{t}(1-\beta_s)$.
+\end{proposition}
+\begin{proof}
+By induction on $t$. For $t=1$, $\bar\alpha_1=1-\beta_1$ and the claim is the definition of $Q_1$.
+Assume the claim for $t$ and write $A=\1e_{\M}^{\top}$ for brevity. Two facts are needed:
+$IA=AI=A$, and $AA=\1(e_{\M}^{\top}\1)e_{\M}^{\top}=\1\cdot1\cdot e_{\M}^{\top}=A$, because $e_{\M}^{\top}\1=1$.
+Then
+\begin{align*}
+\bar Q_{t+1}=\bar Q_tQ_{t+1}
+ &= \big(\bar\alpha_t I + (1-\bar\alpha_t)A\big)\big((1-\beta_{t+1})I + \beta_{t+1}A\big)
+    \why{induction hypothesis}\\
+ &= \bar\alpha_t(1-\beta_{t+1})\,I
+  + \big[\bar\alpha_t\beta_{t+1} + (1-\bar\alpha_t)(1-\beta_{t+1}) + (1-\bar\alpha_t)\beta_{t+1}\big]A
+    \why{expand; $IA=AI=AA=A$}\\
+ &= \bar\alpha_t(1-\beta_{t+1})\,I + \big[\bar\alpha_t\beta_{t+1} + 1-\bar\alpha_t\big]A
+    \why{last two terms: $(1-\bar\alpha_t)(1-\beta_{t+1}+\beta_{t+1})$}\\
+ &= \bar\alpha_{t+1} I + (1-\bar\alpha_{t+1})A
+    \why{$\bar\alpha_{t+1}=\bar\alpha_t(1-\beta_{t+1})$, and $1-\bar\alpha_t+\bar\alpha_t\beta_{t+1}=1-\bar\alpha_{t+1}$}. \qedhere
+\end{align*}
+\end{proof}
+\noindent Row $x_0$ of $\bar Q_t$ says that the token is still $x_0$ with probability
+$\bar\alpha_t$ and is $\M$ otherwise. This is exactly the masked forward process
+\eqref{eq:mdm-forward} with $\alpha_t=\bar\alpha_t$, so masked diffusion \emph{is} absorbing-state D3PM.
+
+\paragraph{A posterior computed by hand}
+Take the setting of E2: $T=10$ steps with $\beta_t=1/(T-t+1)$. Then
+$\bar\alpha_t=\prod_{s=1}^{t}\frac{T-s}{T-s+1}=\frac{T-t}{T}$ (the product telescopes), so
+$\bar\alpha_4=0.6$, $\bar\alpha_5=0.5$ and $\beta_5=\tfrac16$. Suppose the token is masked at step $5$,
+$x_5=\M$. Evaluate \eqref{eq:d3pm-post-k} for the two candidates that have non-zero probability:
+\begin{center}\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+candidate $k$ & $[Q_5]_{k,\M}$ & $[x_0\bar Q_4]_k$ & product & $\div\,q(x_5=\M\mid x_0)=1-\bar\alpha_5=0.5$ \\
+\midrule
+$x_0$ (clean) & $\beta_5=\tfrac16$ & $\bar\alpha_4=0.6$ & $0.1$ & $0.2$ \\
+$\M$ & $1$ & $1-\bar\alpha_4=0.4$ & $0.4$ & $0.8$ \\
+any other token & $\beta_5$ & $0$ & $0$ & $0$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+The two posterior probabilities sum to $1$, as they must. They agree with the general formula of
+\cref{prop:posterior}, $\frac{\alpha_s-\alpha_t}{1-\alpha_t}=\frac{0.6-0.5}{0.5}=0.2$, and with the matrix
+computation of E2 (\cref{sec:e2}).

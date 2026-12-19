@@ -1,0 +1,227 @@
+% ==================================================================
+\section{Core concepts}\label{sec:concepts}
+
+This section fixes the vocabulary used throughout the primer. \Cref{fig:pipeline} shows where
+each object lives in a Transformer language model.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[font=\sffamily\footnotesize, node distance=4.2mm,
+  box/.style={draw=#1, fill=#1!8, rounded corners=2pt, minimum height=10mm, minimum width=19mm, align=center, inner sep=3pt},
+  box/.default=accent, arr/.style={-{Stealth[length=2mm]}, thick, muted}]
+  \node[box=muted] (tok) {tokens\\$\x\in\mathcal{V}^L$};
+  \node[box, right=of tok] (emb) {embedding\\$e_{x^i}E + P_i$};
+  \node[box, right=of emb] (tr) {Transformer\\blocks $1..N$};
+  \node[box, right=of tr] (head) {output head\\$z^i = W h^i + b$};
+  \node[box=muted, right=of head] (sm) {softmax\\$p_\theta(\cdot\mid\x)$};
+  \node[box=coral, right=of sm] (out) {sample /\\argmax};
+  \foreach \a/\b in {tok/emb,emb/tr,tr/head,head/sm,sm/out} \draw[arr] (\a) -- (\b);
+  % spaces
+  \foreach \n/\lab in {tok/{token space\\$\mathcal{V}^L$ (discrete)},
+                       emb/{embedding space\\$\mathbb{R}^{L\times d}$},
+                       tr/{latent space\\$\mathbb{R}^{L\times d}$ (contextual)},
+                       head/{logit space\\$\mathbb{R}^{L\times K}$},
+                       sm/{simplex\\$(\Delta^{K-1})^L$},
+                       out/{token space\\$\mathcal{V}^L$}}
+    \node[below=1.5mm of \n, text=muted, align=center, font=\sffamily\scriptsize] {\lab};
+  % parameters
+  \node[above=1.5mm of emb, text=accent, font=\sffamily\scriptsize] {params $E,P$};
+  \node[above=1.5mm of tr, text=accent, font=\sffamily\scriptsize, align=center] {params\\(attention, MLP, LN)};
+  \node[above=1.5mm of head, text=accent, font=\sffamily\scriptsize] {params $W,b$};
+  \node[above=1.5mm of out, text=coral, font=\sffamily\scriptsize, align=center] {random\\if sampled};
+  \node[above=1.5mm of tok, text=coral, font=\sffamily\scriptsize, align=center] {random masking\\(training)};
+\end{tikzpicture}
+\caption{The spaces a sequence passes through in a Transformer language model. Blue: learned
+\emph{parameters}. Pink: sources of \emph{randomness}. Everything else is a deterministic function.}
+\label{fig:pipeline}
+\end{figure}
+
+\subsection{Token space}
+\begin{definition}[Vocabulary and token space]
+A \emph{vocabulary} is a finite set $\mathcal{V}=\{v_1,\dots,v_K\}$. A \emph{sequence} of length
+$L$ is $\x=(x^1,\dots,x^L)\in\mathcal{V}^L$. The \emph{token space} $\mathcal{V}^L$ has $K^L$ elements.
+\end{definition}
+Each token is identified with a one-hot vector $e_v\in\{0,1\}^K$. These are the vertices of the
+probability simplex $\Delta^{K-1}=\{p\in\mathbb{R}^K: p_k\ge 0,\ \sum_k p_k=1\}$, and the model
+outputs a point inside it for every position (\cref{fig:simplex}). In the experiments of
+\cref{sec:experiments}, $\mathcal{V}=\{\texttt{0},\dots,\texttt{9},\texttt{+},\texttt{=}\}\cup\{\M\}$, so
+$K=13$, and $L=9$. The token space therefore has $13^9\approx1.06\times10^{10}$ sequences, of which only
+$10^4$ are correct equations. Generation means finding that tiny subset.
+
+\begin{keyidea}[Why noise must be different for text.]
+Token space has no geometry: there is no token ``halfway'' between \texttt{7} and \texttt{+}, so
+adding Gaussian noise to a token is meaningless. Masked diffusion corrupts tokens by
+\emph{replacing} them with $\M$ instead. Continuous text diffusion (Diffusion-LM) adds noise in
+embedding space and must later \emph{round} the result back to tokens.
+\end{keyidea}
+
+\begin{figure}[h]
+  \centering\includegraphics[width=\linewidth]{figures/e5_simplex_temperature.pdf}
+  \caption{(a) For $K=3$, the one-hot tokens are the vertices of the simplex. The softmax of
+  fixed logits $z$ traces a curve as the temperature $T$ varies: from a vertex ($T\to0$, deterministic
+  argmax) to the centre ($T\to\infty$, uniform). (b) The same distributions as bar charts.}
+  \label{fig:simplex}
+\end{figure}
+
+\subsection{Token embeddings}
+A neural network needs real-valued inputs. Learning one vector per word dates back to the neural probabilistic language model of \citet{bengio2003nplm}, and word2vec showed that such vectors capture semantic regularities \citep{mikolov2013word2vec}. The \emph{embedding matrix} $E\in\mathbb{R}^{K\times d}$
+maps each token to a $d$-dimensional vector, and a positional matrix $P\in\mathbb{R}^{L\times d}$
+encodes where the token sits:
+\begin{equation}\label{eq:embedding}
+  h^{(0),i} = e_{x^i}E + P_i \;\in\mathbb{R}^d .
+\end{equation}
+Multiplying a one-hot row by $E$ simply selects row $x^i$ (a table lookup). $E$ and $P$ are
+learned. At the other end, an output head $W\in\mathbb{R}^{K\times d}$, $b\in\mathbb{R}^K$ maps a
+hidden vector back to \emph{logits} $z^i=Wh^{i}+b$, and the softmax turns them into a distribution
+over tokens,
+\begin{equation}
+  p_\theta(x^i=v\mid\x_t) = \operatorname{softmax}(z^i)_v = \frac{\exp(z^i_v)}{\sum_{k}\exp(z^i_k)} .
+\end{equation}
+Many models reuse $E$ as the output projection (weight tying), which saves $Kd$ parameters and often improves perplexity \citep{press2017tying}. Experiment E4 (\cref{sec:e4}, \cref{fig:e4-emb}) shows the learned embedding matrix of our MDM. Token embeddings are
+\emph{context-free}: \texttt{7} has the same embedding wherever it appears.
+
+
+\subsection{Latent embeddings (hidden states)}
+Each Transformer block $\ell=1,\dots,N$ updates every position using information from the
+others through attention, wrapped in residual connections \citep{he2016resnet} and layer normalisation \citep{ba2016layernorm}:
+\begin{equation}
+  h^{(\ell)} = \mathrm{Block}_\ell\big(h^{(\ell-1)}\big)\in\mathbb{R}^{L\times d}.
+\end{equation}
+The vectors $h^{(\ell),i}$ are \emph{latent embeddings}. They are latent because they are never
+observed, only computed, and they are contextual because they depend on the whole sequence.
+Masked diffusion uses bidirectional attention, so every position sees all the others; AR models see
+only the past. The model does its ``reasoning'' in this space. Experiment E4 (\cref{fig:e4-latent}), visualised with principal component analysis \citep{jolliffe2002}, shows that the
+trained MDM, given \texttt{aa+bb=}$\M\M\M$, places the latent vector of the units position in ten
+well-separated clusters arranged on a ring, one per value of $(a+b)\bmod 10$. This circular geometry suits
+modular arithmetic and matches the Fourier-like representations found in small Transformers trained on modular addition \citep{nanda2023progress,liu2022grokking}. The first principal component of the hundreds position (82\% of the variance)
+separates sums with and without a carry. The model has worked out the answer in latent space before
+emitting any digit.
+
+
+\begin{table}[h]
+\centering\small
+\caption{Three spaces, and where each family of generative model applies noise.}
+\label{tab:spaces}
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+Space & What lives there & Diffusion in this space \\
+\midrule
+Token space $\mathcal{V}^L$ & discrete sequences & masked / discrete diffusion (D3PM, MDLM, LLaDA) \\
+Embedding space $\mathbb{R}^{L\times d}$ & context-free token vectors & continuous text diffusion (Diffusion-LM, Plaid) \\
+Latent space $\mathbb{R}^{L\times d}$ (or of an autoencoder) & contextual representations & latent diffusion (e.g.\ Stable Diffusion for images) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Parameters and hyperparameters}
+\begin{definition}
+\emph{Parameters} $\theta$ are the numbers learned by gradient descent: $E$, $P$, all attention and
+MLP weights, layer-norm gains and biases, and $W,b$. \emph{Hyperparameters} are chosen by the
+experimenter before training or sampling and are not updated by the gradient. They are tuned by
+comparing results on held-out data \citep[\S5.3]{goodfellow2016}.
+\end{definition}
+
+For a Transformer block of width $d$ with a $4d$ MLP, the parameter count is
+\begin{equation}
+  \underbrace{4d^2+4d}_{\text{attention }(Q,K,V,O)} + \underbrace{8d^2+5d}_{\text{MLP } d\to4d\to d}
+  + \underbrace{4d}_{\text{2 layer norms}} = 12d^2+13d .
+\end{equation}
+\Cref{tab:params} applies it to our model: the total of \EparamsM M matches the count reported by
+PyTorch exactly.
+
+\begin{table}[h]
+\centering\small
+\caption{Exact parameter count of the E3 model ($d=128$, $N=4$ blocks, $L=9$, input vocabulary of 14 tokens including \textsc{bos}).}
+\label{tab:params}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Component & Formula & Parameters \\
+\midrule
+Token embeddings $E$ & $14\cdot d$ & 1\,792 \\
+Positional embeddings $P$ & $L\cdot d$ & 1\,152 \\
+Transformer blocks & $N\,(12d^2+13d)$ & 793\,088 \\
+Final layer norm & $2d$ & 256 \\
+Output head $W,b$ & $14\cdot d+14$ & 1\,806 \\
+\midrule
+\textbf{Total} & & \textbf{798\,094} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[h]
+\centering\small
+\caption{Hyperparameters used in E3, grouped by when they act.}
+\label{tab:hparams}
+\begin{tabularx}{\linewidth}{@{}llX@{}}
+\toprule
+Group & Hyperparameter & Value in E3 \\
+\midrule
+Architecture & width $d$, blocks $N$, heads, MLP width & 128, 4, 4, $4d$ \\
+             & sequence length $L$                    & 9 \\
+Optimisation & optimiser, peak learning rate, schedule & AdamW, $10^{-3}$, one-cycle \\
+             & batch size, updates, weight decay, gradient clipping & 256, 6\,000, 0.01, 1.0 \\
+Diffusion    & masking schedule $\alpha_t$, $\varepsilon$ ($t\ge\varepsilon$), sampler of $t$ & linear, $10^{-3}$, i.i.d.\ or stratified \\
+Sampling     & steps $N_{\text{s}}$, temperature $T$, remasking, greedy vs.\ sampled & task-dependent (\cref{sec:experiments}) \\
+Experiment   & random seed & 0, 1, 2 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{How the parameters learn}
+For one position with logits $z$ and target token $y$, the cross-entropy is
+$\ell(z)=-\log\operatorname{softmax}(z)_y = -z_y+\log\sum_k e^{z_k}$. Differentiating,
+\begin{equation}\label{eq:ce-grad}
+  \frac{\partial\ell}{\partial z_k} = \frac{e^{z_k}}{\sum_j e^{z_j}} - \1[k=y]
+  \quad\Longrightarrow\quad \nabla_z\ell = p_\theta - e_y .
+\end{equation}
+The gradient is the gap between what the model predicts and the one-hot target. For the
+masked-diffusion loss \eqref{eq:llada}, this gap is scaled by $1/t$ and is non-zero \emph{only at
+masked positions}:
+$\nabla_{z^i}\mathcal{L} = \frac{1}{tL}\,\1[x_t^i=\M]\,(p_\theta^i-e_{x_0^i})$. Backpropagation then
+carries it through $W$, the blocks and $E$ to every parameter.
+
+\subsection{What is deterministic and what is random}
+A generative model is a \emph{deterministic} network that outputs a \emph{probability distribution},
+combined with a \emph{random number generator} that feeds it noise and reads samples out of it.
+\Cref{tab:determinism} lists every source of randomness in this primer.
+
+\begin{table}[h]
+\centering\small
+\caption{Randomness in training and sampling a masked diffusion model.}
+\label{tab:determinism}
+\begin{tabularx}{\linewidth}{@{}lXl@{}}
+\toprule
+Stage & Operation & Nature \\
+\midrule
+Training & initialisation of $\theta$; choice of minibatch & random (seeded) \\
+         & noise level $t\sim\mathcal{U}(\varepsilon,1)$; mask pattern $x_t^i\sim q(\cdot\mid x_0^i)$ & random (seeded) \\
+         & forward pass $\x_t\mapsto p_\theta(\cdot\mid\x_t)$; loss; gradient; optimiser step & deterministic \\
+         & floating-point reductions on GPU (MPS/CUDA) & \emph{non-deterministic} in practice \\
+\midrule
+Sampling & model output $p_\theta(\cdot\mid\x_t)$ & deterministic \\
+         & greedy decoding $\hat x=\arg\max_v p_\theta(v\mid\x_t)$ & deterministic \\
+         & sampling $\hat x\sim\operatorname{softmax}(z/T)$ & random ($T$ controls how much) \\
+         & low-confidence remasking & deterministic \\
+         & random remasking & random \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{keyidea}[Seeds and reproducibility.]
+A seed fixes the pseudo-random generator, so the random operations of \cref{tab:determinism} repeat
+exactly. It does \emph{not} fix hardware non-determinism. In E3, the same seed gave $48.6\%$ in one run
+and $100\%$ in another, because GPU reductions summed numbers in a different order and the training
+sat near a tipping point (\cref{sec:experiments}). Seed-to-seed variance of this kind is well documented in deep learning and is a main reason to report several seeds \citep{henderson2018,bouthillier2021,pham2020}.
+\end{keyidea}
+
+Experiment E4 (\cref{fig:e4-traj}) makes the distinction visible. With greedy decoding and low-confidence remasking,
+generation from an all-masked sequence is a deterministic function of the parameters, so it always
+produces the same equation. The model first commits the structural tokens \texttt{+} and \texttt{=}, its
+most confident predictions, and ends with the correct \texttt{25+81=106}. With sampling and random
+remasking, every run differs. The run shown ends with \texttt{86+36=112}, which is \emph{wrong}: digits
+sampled at different steps, each plausible on its own, are not jointly consistent.
+\Cref{fig:e4-div} shows why randomness is nevertheless useful. For the prompt \texttt{??+??=100}, greedy
+decoding returns one answer, whereas 3\,000 samples at $T=0.5$ already find all 99 valid answers (with
+$97.9\%$ of samples valid). Raising $T$ to $1.5$ adds no diversity but lowers validity to $88.4\%$.
+
+

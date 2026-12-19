@@ -1,0 +1,26 @@
+% ==================================================================
+\section{Research agenda}\label{sec:outlook}
+
+The long-term goal of this line of work is to generate \emph{structured, verifiable educational
+content}, such as exercises with machine-checkable solutions rendered to \LaTeX{}. Two strands of
+related work frame the questions below. The first is \emph{guidance} in diffusion models, which steers
+sampling towards a condition, either through an external classifier or through the model's own
+conditional and unconditional predictions \citep{ho2022cfg}. The second is \emph{generalisations of
+discrete diffusion} such as discrete flow matching \citep{gat2024dfm}, which widen the design space of
+corruption processes and samplers. For the broader diffusion literature see the survey of
+\citet{yang2023survey}. The material above suggests the following questions.
+
+\begin{enumerate}[label=\textbf{RQ\arabic*}, leftmargin=*]
+  \item \textbf{Structure-aware infilling.} If the schema of a structured document is kept
+        fixed and only its fields are masked, does a masked diffusion model produce more valid
+        documents than an AR model that generates the whole serialisation?
+  \item \textbf{Validator-guided remasking.} Can the verdict of a symbolic validator
+        replace or complement model confidence when deciding which tokens to re-mask? This
+        would be a form of constraint-guided discrete diffusion, directly targeting the failure mode of
+        E4, where jointly constrained tokens were decoded inconsistently.
+  \item \textbf{Local editing.} For edits such as ``make part (b) harder'', how do quality
+        and cost compare between masked diffusion and AR regeneration?
+  \item \textbf{Sample efficiency.} With a small, closed, curated training corpus, how much
+        of the slower convergence observed in E3 remains after fine-tuning a pretrained DLM
+        (e.g.\ LLaDA) instead of training from scratch?
+\end{enumerate}

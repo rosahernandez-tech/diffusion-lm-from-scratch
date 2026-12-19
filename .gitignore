@@ -1,0 +1,14 @@
+__pycache__/
+.venv/
+.pytest_cache/
+checkpoints/
+*.pt
+.DS_Store
+# LaTeX build by-products (main.pdf is committed on purpose)
+primer/*.aux
+primer/*.log
+primer/*.blg
+primer/*.bbl
+primer/*.out
+primer/*.toc
+primer/*.synctex.gz

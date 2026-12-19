@@ -1,0 +1,33 @@
+[project]
+name = "diffusion-lm-from-scratch"
+version = "0.1.0"
+description = "Masked diffusion language models from first principles: derivations, a primer and small reproducible experiments."
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "Rosa Hernández Gómez" }]
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "torch>=2.4",
+    "numpy>=1.26",
+    "matplotlib>=3.8",
+    "scipy>=1.13",
+]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.uv]
+package = false
+
+# CPU-only PyTorch wheels on Linux (CI); macOS uses the default wheels with MPS support.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["experiments/day01"]

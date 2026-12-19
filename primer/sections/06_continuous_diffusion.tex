@@ -1,0 +1,58 @@
+% ==================================================================
+\section{Background: continuous diffusion in three ingredients}\label{sec:ddpm}
+
+Discrete diffusion borrows its structure from denoising diffusion probabilistic models (DDPM)
+\citep{sohl2015,ho2020ddpm}. A diffusion model can be read as a hierarchical variational autoencoder
+\citep{kingma2014vae} whose encoder is \emph{fixed} rather than learned. Only the decoder, the reverse
+process, has parameters. Three ingredients carry over to the discrete case unchanged.
+
+\paragraph{(i) A tractable forward process}
+For data $\x_0\in\mathbb{R}^d$ and a variance schedule $\beta_1,\dots,\beta_T$,
+\begin{equation}
+  q(\x_t\mid\x_{t-1}) = \mathcal{N}\!\big(\sqrt{1-\beta_t}\,\x_{t-1},\,\beta_t I\big),
+  \qquad
+  q(\x_t\mid\x_0) = \mathcal{N}\!\big(\sqrt{\bar\alpha_t}\,\x_0,\,(1-\bar\alpha_t) I\big),
+\end{equation}
+with $\bar\alpha_t=\prod_{s\le t}(1-\beta_s)$. Any noise level can be sampled in one shot.
+
+\paragraph{(ii) A tractable posterior}
+By Bayes' rule, $q(\x_{t-1}\mid\x_t,\x_0)\propto q(\x_t\mid\x_{t-1})\,q(\x_{t-1}\mid\x_0)$ is a product of two
+Gaussians in $\x_{t-1}$, hence Gaussian:
+\begin{equation}\label{eq:ddpm-post}
+  q(\x_{t-1}\mid\x_t,\x_0)=\mathcal{N}\big(\tilde\mu_t(\x_t,\x_0),\tilde\beta_t I\big),\quad
+  \tilde\mu_t=\frac{\sqrt{\bar\alpha_{t-1}}\,\beta_t}{1-\bar\alpha_t}\x_0+\frac{\sqrt{1-\beta_t}\,(1-\bar\alpha_{t-1})}{1-\bar\alpha_t}\x_t,\quad
+  \tilde\beta_t=\frac{1-\bar\alpha_{t-1}}{1-\bar\alpha_t}\beta_t .
+\end{equation}
+(Multiplying the two Gaussian densities and completing the square in $\x_{t-1}$ gives these values; see \citet[App.~A]{ho2020ddpm}. Nothing later in this primer depends on this computation, only on the fact that the posterior has a closed form.) The mean is a weighted combination of the clean data and the current noisy sample. The masked
+posterior of \cref{prop:posterior} has exactly the same shape, with probabilities in place of
+Gaussian means.
+
+\paragraph{(iii) A variational bound}
+The negative log-likelihood is bounded by a sum of KL divergences between the true
+posterior and the learned reverse step,
+\begin{equation}\label{eq:elbo}
+  -\log p_\theta(\x_0) \le \E_q\Big[
+     \underbrace{\KL\!\big(q(\x_T\mid\x_0)\,\|\,p(\x_T)\big)}_{\text{prior}}
+   + \sum_{t=2}^{T}\underbrace{\KL\!\big(q(\x_{t-1}\mid\x_t,\x_0)\,\|\,p_\theta(\x_{t-1}\mid\x_t)\big)}_{\text{denoising}}
+   - \underbrace{\log p_\theta(\x_0\mid\x_1)}_{\text{reconstruction}}\Big].
+\end{equation}
+Parameterising the reverse step as $p_\theta(\x_{t-1}\mid\x_t)=\mathcal{N}\big(\tilde\mu_t(\x_t,\hat\x_0),\tilde\beta_tI\big)$
+with a prediction $\hat\x_0=f_\theta(\x_t,t)$ makes each KL a squared error between two means:
+\begin{equation}
+  \KL\big(q(\x_{t-1}\mid\x_t,\x_0)\,\|\,p_\theta(\x_{t-1}\mid\x_t)\big)
+  =\frac{1}{2\tilde\beta_t}\Big(\frac{\sqrt{\bar\alpha_{t-1}}\,\beta_t}{1-\bar\alpha_t}\Big)^{2}\,\big\|\x_0-\hat\x_0\big\|^2 .
+\end{equation}
+Writing $\x_t=\sqrt{\bar\alpha_t}\x_0+\sqrt{1-\bar\alpha_t}\,\boldsymbol\epsilon$ and predicting $\boldsymbol\epsilon$
+instead gives the familiar ``$\epsilon$-prediction'' loss; \citet{ho2020ddpm} found that dropping the
+time-dependent weight improves samples. \citet{kingma2021vdm} showed that, in continuous time, the bound
+depends on the schedule only through the signal-to-noise ratio $\bar\alpha_t/(1-\bar\alpha_t)$ at its
+endpoints, and \citet{nichol2021improved} introduced the cosine schedule. Both results have direct discrete
+analogues: the masked objective is invariant to the schedule (\cref{sec:mdm}), and the cosine schedule is
+one of the options compared in \cref{fig:weights}.
+
+\begin{keyidea}[Recipe.]
+Choose a corruption with closed-form marginals and posteriors, train a network to predict
+the clean data from a corrupted version, and plug that prediction into the posterior to
+obtain the reverse process. Discrete diffusion follows the same recipe with categorical
+distributions in place of Gaussians.
+\end{keyidea}

@@ -1,0 +1,35 @@
+% ==================================================================
+\section{Discussion}\label{sec:discussion}
+
+\subsection{What the experiments teach}
+Three lessons carry over from the toy setting to the research questions of \cref{sec:outlook}.
+\begin{enumerate}[leftmargin=*]
+  \item \textbf{Flexibility has a training cost.} A masked diffusion model learns every conditional
+        $p(x^i\mid\x_{S^c})$ (\cref{prop:aoarm}), whereas an AR model learns only one family. Spreading
+        the same compute over many more prediction problems plausibly explains the slower convergence in
+        E3, in line with \citet{nie2025scaling}. For a closed, small corpus this argues for fine-tuning a
+        pretrained diffusion model rather than training from scratch.
+  \item \textbf{Parallel decoding is safe only for conditionally independent tokens.} When the remaining
+        tokens are (nearly) determined by the visible ones, as in the answer digits of T2, one step
+        suffices. When they are only jointly constrained, as in \texttt{??+??=100}, per-position
+        marginals cannot express the constraint and parallel or random-order decoding produces
+        inconsistent outputs (\cref{tab:worked}, \cref{fig:e4-traj}).
+  \item \textbf{Verification turns generation into a measurable problem.} Because every output could be
+        checked exactly, a qualitative intuition (``diffusion can fail on dependent tokens'') became a
+        number. Educational content with symbolic solutions offers the same opportunity at a realistic
+        scale.
+\end{enumerate}
+
+\subsection{Threats to validity}
+\begin{itemize}
+  \item \textbf{Scale.} Models with 0.8M parameters on sequences of 9 tokens are far from the regime of
+        LLaDA-scale models; the conclusions are qualitative.
+  \item \textbf{Single task.} Arithmetic has unusually rigid structure. Natural language and \LaTeX{} have
+        much weaker local constraints.
+  \item \textbf{Statistics.} Three seeds detect instability but cannot resolve small differences; T1 and the
+        timings come from single runs.
+  \item \textbf{Hyperparameters.} Both families share hyperparameters that were not tuned for either.
+        Tuning could change the convergence comparison.
+  \item \textbf{Hardware non-determinism.} Results on the MPS backend are not bitwise reproducible
+        \citep{pham2020}. We report every run so that this variability stays visible.
+\end{itemize}

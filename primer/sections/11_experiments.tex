@@ -1,0 +1,180 @@
+% ==================================================================
+\section{Results}\label{sec:experiments}
+
+\subsection{E1: the forward process}\label{sec:e1}
+\paragraph{Question} Does masking with the linear schedule produce the statistics that the objective
+\eqref{eq:llada} relies on, and does the identity behind \cref{prop:aoarm} hold?
+\paragraph{Protocol} We draw $2\times10^4$ independent masks of length $L=64$ at 50 noise levels
+$t\in[0.02,1]$ and compare the empirical number of masked tokens with $tL$. Separately, we evaluate
+$\binom{L}{k}\int_0^1 t^{k-1}(1-t)^{L-k}dt$ by numerical quadrature for $L=9$ and $k=1,\dots,9$.
+\paragraph{Results} The empirical masked count matches $tL$ within a maximum relative deviation of
+$1.1\times10^{-3}$. The $1/t$-weighted count has mean $64.00$ ($=L$) and a standard deviation of only $0.07$ across
+noise levels (\cref{fig:e1}). The Beta identity equals $1/k$ up to $6\times10^{-17}$.
+\paragraph{Discussion} Each noise level contributes equally to the expected loss, as claimed in
+\cref{sec:mdm}, and the combinatorial step of the MDM--AO-ARM equivalence is confirmed.
+
+\begin{figure}[h]
+  \centering\includegraphics[width=\linewidth]{figures/e1_forward_process.pdf}
+  \caption{E1. (a) Common masking schedules. (b) Under the linear schedule the expected number of masked tokens
+  grows as $tL$, so the $1/t$-weighted count is constant: each noise level contributes equally to the loss.}
+  \label{fig:e1}
+\end{figure}
+
+\subsection{E2: D3PM transition matrices}\label{sec:e2}
+\paragraph{Question} Do the closed-form posterior \eqref{eq:d3pm-post} and the closed form of the absorbing
+kernel (\cref{prop:absorbing}) match brute-force computation?
+\paragraph{Protocol} $K=6$ states (five tokens and $\M$), $T=10$ steps, $\beta_t=1/(T-t+1)$, which reaches pure
+noise at $t=T$. For every $(t,x_0,x_t)$ with non-zero probability we compare \eqref{eq:d3pm-post} with Bayes'
+rule computed by enumeration.
+\paragraph{Results} The maximum absolute error is $2.2\times10^{-16}$ for the uniform kernel and $0$ for the
+absorbing kernel. With this schedule $\bar\alpha_t=(T-t)/T$, and under the absorbing kernel with $x_5=\M$ the
+posterior puts mass $0.2=(\bar\alpha_4-\bar\alpha_5)/(1-\bar\alpha_5)$ on $x_0$ and $0.8$ on $\M$, exactly as
+\cref{prop:posterior} predicts. \Cref{fig:e2} shows $\bar Q_t$ converging to the uniform distribution and to
+the absorbing state, respectively.
+\paragraph{Discussion} The formulas are correct to machine precision, and masked diffusion behaves exactly as
+absorbing-state D3PM.
+
+\begin{figure}[h]
+  \centering\includegraphics[width=0.86\linewidth]{figures/e2_d3pm_qbar.pdf}
+  \caption{E2. Cumulative transition matrices $\bar Q_t$ ($\text{rows}=x_0$, $\text{columns}=x_t$). The uniform kernel converges to
+  the uniform distribution; the absorbing kernel moves all mass into the mask state $\M$.}
+  \label{fig:e2}
+\end{figure}
+
+\subsection{E3: masked diffusion vs.\ autoregression}\label{sec:e3}
+\paragraph{Question} At equal architecture, optimiser and number of updates, how do the two families compare on
+T1--T3, and how reliably does each train?
+\paragraph{Protocol} \Cref{sec:methodology}. The main comparison uses three seeds per model; for the MDM we
+also compare i.i.d.\ and stratified sampling of $t$ (E3c). T1 and timing are single runs.
+\paragraph{Results} \Cref{tab:e3} summarises the outcome.
+\begin{itemize}
+  \item \textbf{Accuracy.} After 6\,000 updates, every run of every configuration reaches $100\%$ on
+        completion and infilling of held-out pairs.
+  \item \textbf{Convergence speed.} The AR loss reaches within $10\%$ of its final value after about
+        $450$ updates; the MDM needs about $2\,950$, roughly $6\times$ more (\cref{fig:e3}).
+  \item \textbf{Unconditional generation.} The MDM produces fewer valid equations from scratch
+        (\EtOneMDM\% vs.\ \EtOneAR\%), but its valid samples generalise as well as the AR model's
+        (\EtOneNovMDM\% vs.\ \EtOneNovAR\% novel and valid, against an ideal of about $20\%$).
+  \item \textbf{Infilling cost.} The MDM answers 1\,000 infilling queries in \EtThreeSecMDM\,s; exhaustive AR
+        scoring needs \EtThreeSecAR\,s, about $\EtThreeSpeedup\times$ more.
+\end{itemize}
+
+\begin{table}[h]
+\centering\small
+\caption{E3 results. T2 and T3: exact-match accuracy (\%) on 1\,000 held-out pairs, mean $\pm$ s.d.\ over
+\Sseeds{} seeds. T1 and timings: single run.}
+\label{tab:e3}
+\begin{tabularx}{\linewidth}{@{}Xccc@{}}
+\toprule
+ & AR & MDM, i.i.d.\ $t$ & MDM, stratified $t$ \\
+\midrule
+T2 \; Completion                         & \SARTwo   & \SIIDTwo   & \SSTRATTwo \\
+T3 \; Infilling                          & \SARThree$^{\dagger}$ & \SIIDThree & \SSTRATThree \\
+\midrule
+T1 \; Valid unconditional samples         & \textbf{\EtOneAR} & \EtOneMDM & -- \\
+T1 \; \quad valid \emph{and} unseen in training (ideal $\approx 20$) & \EtOneNovAR & \EtOneNovMDM & -- \\
+T3 \; Wall-clock for 1\,000 queries (s)   & \EtThreeSecAR$^{\dagger}$ & \textbf{\EtThreeSecMDM} & -- \\
+Updates to reach 110\% of final loss      & $\approx$\,450 & $\approx$\,2\,950 & -- \\
+\bottomrule
+\end{tabularx}\\[2pt]
+\raggedright\footnotesize $^{\dagger}$Exhaustive scoring of all 100 candidates. The cost grows as $10^{k}$ for a
+missing span of $k$ digits.
+\end{table}
+
+\begin{figure}[h]
+  \centering\includegraphics[width=0.62\linewidth]{figures/e3_mdm_vs_ar.pdf}
+  \caption{E3. Training loss (faint: raw; solid: exponential moving average). The two losses are on
+  different scales, but their shapes differ: the AR loss plateaus within a few hundred updates, while the
+  MDM loss is noisier and only settles after about 3\,000 updates. Once converged, the MDM completes
+  \texttt{aa+bb=???} even in a single sampling step (\EstepOne\%), because the answer digits are almost
+  deterministic given the operands.}
+  \label{fig:e3}
+\end{figure}
+
+\subsubsection*{E3b: learning dynamics}
+To see \emph{when} the MDM learns, it was trained four times longer (24k updates, stratified $t$) and
+evaluated at intermediate checkpoints (\cref{fig:e3b}). Accuracy rises sharply: below $35\%$ at 3k updates,
+$93$--$95\%$ at 6k and $100\%$ from 12k on. Train and held-out accuracies coincide throughout, so the model
+learns the algorithm rather than memorising pairs. This abrupt, generalising transition resembles the
+phase changes reported for small algorithmic tasks \citep{power2022grokking,liu2022grokking}. Unlike classic
+grokking, however, there is no long phase of memorisation before generalisation.
+
+\begin{figure}[h]
+  \centering\includegraphics[width=\linewidth]{figures/e3b_mdm_compute.pdf}
+  \caption{E3b. Accuracy of the MDM against training updates (log scale). The grey region is the
+  6k-update budget used in E3. Train and held-out curves overlap, so the model generalises rather than
+  memorising. Intermediate checkpoints are taken before the learning rate has fully annealed.}
+  \label{fig:e3b}
+\end{figure}
+
+\subsubsection*{E3c: a non-converged run and the sampling of $t$}
+The very first MDM run (i.i.d.\ $t$, seed 0) reached only $48.6\%$ on T2 and $60.8\%$ on T3. Re-running the
+identical configuration gave $100\%$. Since the 6k budget sits on the steep part of the learning curve
+(\cref{fig:e3b}), small numerical differences from non-deterministic GPU kernels can decide whether a run has
+converged in time \citep{pham2020}. We hypothesised that the high variance of the $1/t$-weighted gradient
+estimate was responsible, and that stratified (low-discrepancy) sampling of $t$ \citep{sahoo2024mdlm,kingma2021vdm}
+would remove the failure. With three seeds per variant, both samplers reached $100\%$ in every run
+(\cref{tab:e3}). The hypothesis is therefore \textbf{not supported} at this scale. Its effect may appear only with
+tighter budgets, larger models or longer sequences.
+
+\paragraph{Discussion} On this task, autoregression is the more sample-efficient learner, consistent with the
+compute gap reported by \citet{nie2025scaling}, while masked diffusion pays for its flexibility with slower and
+less predictable training. Its advantages are qualitative: native infilling at a cost that does not grow with
+the number of candidates, and a single model for every conditioning pattern (\cref{prop:aoarm}). Near the
+convergence threshold, single-seed comparisons can be badly misleading \citep{henderson2018,bouthillier2021}.
+
+\subsection{E4: inside a trained masked diffusion model}\label{sec:e4}
+\paragraph{Question} What does a trained MDM represent in its embedding and latent spaces, and how do decoding
+choices change what it generates?
+\paragraph{Protocol} One MDM is trained as in E3 (seed 0, stratified $t$, 6k updates). We project the rows of
+$E$ and the last-layer hidden states for all $10^4$ inputs \texttt{aa+bb=}$\M\M\M$ onto their first two
+principal components \citep{jolliffe2002}. We trace generation from an all-masked sequence under deterministic
+decoding (greedy, low-confidence remasking) and stochastic decoding (sampling at $T=1$, random remasking).
+Finally, we infill \texttt{??+??=100} $3\,000$ times at $T\in\{0.5,1,1.5\}$.
+\paragraph{Results}
+\begin{itemize}
+  \item \textbf{Token embeddings} (\cref{fig:e4-emb}) show no numeric ordering of the digits, and two components
+        explain only $26\%$ of the variance. The context-free embedding carries little arithmetic structure.
+  \item \textbf{Latent embeddings} (\cref{fig:e4-latent}) are highly structured. At the units position they form
+        ten clusters on a ring, one per value of $(a+b)\bmod 10$. At the hundreds position the first principal
+        component ($82\%$ of the variance) separates sums with and without a carry. Ring-shaped representations of
+        modular addition have been reported in small Transformers trained on modular arithmetic
+        \citep{liu2022grokking,nanda2023progress}; here such a ring emerges from the units digit of ordinary
+        addition.
+  \item \textbf{Decoding} (\cref{fig:e4-traj}). Deterministic decoding commits the structural tokens \texttt{+}
+        and \texttt{=} first and ends with the correct \texttt{25+81=106}. The stochastic run shown ends with
+        \texttt{86+36=112}, which is wrong: digits sampled at different steps, each plausible on its own, are not
+        jointly consistent.
+  \item \textbf{Temperature} (\cref{fig:e4-div}). Greedy infilling of \texttt{??+??=100} returns a single answer.
+        Sampling already finds all 99 valid answers at $T=0.5$ ($97.9\%$ of samples valid); raising $T$ to $1.5$
+        adds no diversity and lowers validity to $88.4\%$.
+\end{itemize}
+\paragraph{Discussion} The model works out the answer in latent space before emitting any digit, which explains
+why a single parallel step suffices for completion (T2). Where tokens are only jointly constrained, parallel or
+random-order decoding can break consistency, as both the worked example (\cref{tab:worked}) and
+\cref{fig:e4-traj}(b) show. This is the failure mode that validator-guided decoding (\cref{sec:outlook}) aims to
+address.
+
+\begin{figure}[htbp]
+  \centering\includegraphics[width=0.5\linewidth]{figures/e4_token_embeddings.pdf}
+  \caption{E4. Token embeddings of the trained MDM (rows of $E$), projected with PCA. The two components capture only 26\% of the variance, the digits show no numeric ordering, and \texttt{+}, \texttt{=} and $\M$ lie apart from them.}
+  \label{fig:e4-emb}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering\includegraphics[width=\linewidth]{figures/e4_latent_space.pdf}
+  \caption{E4. Latent embeddings (last-layer hidden states) of the trained MDM for all $10^4$ inputs \texttt{aa+bb=}$\M\M\M$, projected with PCA. (a) Units position: ten clusters on a ring, one per value of $(a+b)\bmod 10$. (b) Hundreds position: the first component separates sums with and without a carry.}
+  \label{fig:e4-latent}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering\includegraphics[width=\linewidth]{figures/e4_trajectory.pdf}
+  \caption{E4. Sampling from an all-masked sequence, one token per step ($t$ decreases downwards). Highlighted cells are committed at that step (darker = more confident). (a) Deterministic decoding always yields the same, correct equation. (b) Stochastic decoding differs on every run; this run is inconsistent.}
+  \label{fig:e4-traj}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering\includegraphics[width=\linewidth]{figures/e4_diversity.pdf}
+  \caption{E4. Determinism vs.\ randomness when infilling \texttt{??+??=100}. (a) Share of valid samples whose first operand falls in each decade (3\,000 samples at $T=1$), against the uniform distribution over the 99 valid answers (dashed). Sampling covers the whole answer space almost uniformly, whereas greedy decoding always returns the same answer. (b) Fraction of valid samples as the temperature grows. All 99 valid answers are already found at $T=0.5$, so higher temperatures only add errors.}
+  \label{fig:e4-div}
+\end{figure}

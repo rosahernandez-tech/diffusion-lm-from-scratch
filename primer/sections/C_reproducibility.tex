@@ -1,0 +1,30 @@
+\section{Reproducibility}\label{app:repro}
+
+All code lives in \texttt{experiments/day01/} of the accompanying repository. Every figure and every number
+macro in the text is written by one of the scripts below. Run them with
+\texttt{uv run python <script>} from that folder. Training scripts take a few minutes each on an Apple M1.
+
+\begin{table}[h]
+\centering\small
+\caption{Scripts, what they produce, and approximate run time on an Apple M1 (MPS).}
+\label{tab:repro}
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}Xr@{}}
+\toprule
+Script & Output & Time \\
+\midrule
+\texttt{e1\_forward\_process.py} & \cref{fig:e1}; Beta identity check & $<1$ min \\
+\texttt{e2\_d3pm\_transitions.py} & \cref{fig:e2}; posterior errors & $<1$ min \\
+\texttt{e3\_tiny\_mdm\_vs\_ar.py} & \cref{fig:e3}; T1, timings and sweep macros; \texttt{e3\_results.json} & 6 min \\
+\texttt{e3b\_mdm\_compute\_scaling.py} & \cref{fig:e3b}; \texttt{e3b\_results.json} & 12 min \\
+\texttt{e3c\_variance\_ablation.py} & MDM i.i.d.\ vs.\ stratified, 3 seeds; \texttt{e3c\_results.json} & 20 min \\
+\texttt{e3d\_ar\_seeds.py} & AR, 3 seeds; \texttt{e3d\_results.json} & 10 min \\
+\texttt{e3\_summary.py} & mean $\pm$ s.d.\ macros of \cref{tab:e3} & $<1$ min \\
+\texttt{e4\_inside\_the\_model.py} & \cref{fig:e4-emb,fig:e4-latent,fig:e4-traj,fig:e4-div}; checkpoint & 4 min \\
+\texttt{e4b\_worked\_example.py} & \cref{tab:worked} & $<1$ min \\
+\texttt{e5\_math\_figures.py} & \cref{fig:simplex,fig:weights} & $<1$ min \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\noindent The non-converged first run of E3 (\cref{sec:e3}) was recorded from its console output in
+the file \path{e3_run1_unconverged.json}, because its result file was overwritten by the re-run.

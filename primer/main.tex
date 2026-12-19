@@ -1,0 +1,156 @@
+% Diffusion Language Models: A Primer
+% Build: cd primer && tectonic main.tex
+\documentclass[11pt,a4paper]{article}
+\usepackage[a4paper,margin=2.4cm,headheight=14pt]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{fontspec}
+\usepackage{unicode-math}
+\setmainfont{LibertinusSerif}[Extension=.otf,UprightFont=*-Regular,BoldFont=*-Semibold,ItalicFont=*-Italic,BoldItalicFont=*-SemiboldItalic]
+\setsansfont{LibertinusSans}[Extension=.otf,UprightFont=*-Regular,BoldFont=*-Bold,ItalicFont=*-Italic]
+\setmathfont{LibertinusMath-Regular.otf}
+\usepackage{microtype}
+\usepackage[english]{babel}
+\usepackage{xcolor,graphicx,booktabs,tabularx,array,enumitem,multirow}
+\usepackage{caption,subcaption}
+\usepackage{algorithm}
+\usepackage[noend]{algpseudocode}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc}
+\usepackage[most]{tcolorbox}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,linkcolor=accent,citecolor=accent,urlcolor=accent]{hyperref}
+\usepackage[capitalise,noabbrev]{cleveref}
+
+% ------------------------------------------------------------------ annotations
+% \note{...}  margin note        \inote{...}  inline note        \hl{...}  highlighted text
+\usepackage[textsize=scriptsize]{todonotes}
+\setlength{\marginparwidth}{2.0cm}
+
+% ------------------------------------------------------------------ style
+\definecolor{accent}{HTML}{2F5D8A}
+\definecolor{accentsoft}{HTML}{EAF3FC}
+\definecolor{babyblue}{HTML}{A9CBEE}
+\definecolor{babypink}{HTML}{F2A7B8}
+\definecolor{mint}{HTML}{8FD5B5}
+\definecolor{babyyellow}{HTML}{F5D77A}
+\definecolor{coral}{HTML}{C25C78}
+\definecolor{coralsoft}{HTML}{FCEAEF}
+\definecolor{ink}{HTML}{222222}
+\definecolor{muted}{HTML}{6B6B6B}
+\definecolor{green}{HTML}{3F9A73}
+\color{ink}
+
+\titleformat{\section}{\sffamily\Large\bfseries\color{accent}}{\thesection}{0.8em}{}
+\titleformat{\subsection}{\sffamily\large\bfseries}{\thesubsection}{0.7em}{}
+\titleformat{\paragraph}[runin]{\sffamily\bfseries}{}{}{}[.]
+\titlespacing*{\section}{0pt}{2.2ex plus .5ex}{1.2ex}
+\captionsetup{font=small,labelfont={sf,bf,color=accent},labelsep=period}
+\setlist{itemsep=2pt,topsep=4pt}
+
+\pagestyle{fancy}\fancyhf{}
+\renewcommand{\headrulewidth}{0.3pt}
+\fancyhead[L]{\sffamily\small\color{muted}Diffusion Language Models: A Primer}
+\fancyhead[R]{\sffamily\small\color{muted}Research notes \textperiodcentered{} Day 1}
+\fancyfoot[C]{\sffamily\small\thepage}
+
+\newtcolorbox{keyidea}[1][]{enhanced,breakable,colback=accentsoft,colframe=accent,boxrule=0pt,
+  leftrule=2.5pt,arc=0pt,left=8pt,right=8pt,top=5pt,bottom=5pt,
+  fonttitle=\sffamily\bfseries\color{accent},coltitle=accent,attach title to upper={\ },title={#1}}
+\newtcolorbox{finding}[1][]{enhanced,breakable,colback=coralsoft,colframe=coral,boxrule=0pt,
+  leftrule=2.5pt,arc=0pt,left=8pt,right=8pt,top=5pt,bottom=5pt,
+  fonttitle=\sffamily\bfseries,coltitle=coral,attach title to upper={\ },title={#1}}
+
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}
+\newtheorem{proposition}{Proposition}
+
+\InputIfFileExists{generated/e3_numbers.tex}{}{}
+\InputIfFileExists{generated/e3_summary.tex}{}{}
+\InputIfFileExists{generated/e4_worked.tex}{}{}
+\newcommand{\note}[1]{\todo[color=coralsoft,linecolor=coral,bordercolor=coral]{\sffamily #1}}
+\newcommand{\inote}[1]{\todo[inline,color=coralsoft,linecolor=coral,bordercolor=coral]{\sffamily\small #1}}
+\newcommand{\hl}[1]{\colorbox{coralsoft}{#1}}
+\newcommand{\M}{\mathtt{m}}            % mask token
+\newcommand{\Cat}{\operatorname{Cat}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\KL}{D_{\mathrm{KL}}}
+\newcommand{\x}{\mathbf{x}}
+\newcommand{\1}{\mathbf{1}}
+\newcommand{\why}[1]{\quad\text{\footnotesize\color{muted}[#1]}} % justification of a step
+
+% ------------------------------------------------------------------ document
+\begin{document}
+
+\begin{titlepage}
+\vspace*{3cm}
+\noindent{\sffamily\color{accent}\rule{\linewidth}{1.2pt}\par\vspace{0.6cm}
+{\Huge\bfseries Diffusion Language Models}\par\vspace{0.3cm}
+{\LARGE A Primer on Foundations, History and First Experiments}\par\vspace{0.6cm}
+\noindent\rule{\linewidth}{0.4pt}}
+\vspace{1.2cm}
+
+{\large\sffamily Rosa Hernández Gómez}\par
+\vspace{0.2cm}
+{\sffamily\color{muted}Research notes \textperiodcentered{} Day 1 \textperiodcentered{} December 2026}
+
+\vfill
+\begin{minipage}{0.88\linewidth}\small
+\textbf{\sffamily Abstract.}
+Diffusion language models (DLMs) generate text by iteratively denoising a corrupted
+sequence rather than predicting one token at a time from left to right. This primer
+develops masked diffusion language models from first principles. It starts from tokens, softmax,
+embeddings and attention, and contrasts four factorisations of a sequence distribution. It then traces
+the line of work from thermodynamic diffusion (2015) through discrete-state diffusion (D3PM, 2021) to
+the continuous-time objective behind LLaDA (2025), deriving the forward process, the posterior and the
+training bound. It proves that this bound equals the any-order autoregressive objective. Four
+laptop-scale experiments complement the theory. E1 and E2 verify the derivations numerically. E3 is a
+compute-matched comparison with an autoregressive model on machine-verifiable arithmetic: both reach
+perfect accuracy across three seeds, but the diffusion model converges about six times more slowly and
+is less reliable in unconditional generation. In exchange it solves infilling natively, about 85 times
+faster than exhaustive autoregressive scoring. E4 looks inside the trained model. Its latent space
+arranges sums on a ring, and it decodes jointly constrained tokens inconsistently when it decodes them
+in parallel. These observations motivate a research agenda for structured, verifiable educational
+content generation.
+\end{minipage}
+\vspace{1.5cm}
+\end{titlepage}
+
+\tableofcontents
+\vspace{1em}
+
+\clearpage
+\input{sections/01_introduction}
+
+\part{Foundations}\label{part:foundations}
+\input{sections/02_basics}
+\input{sections/03_representations}
+\input{sections/04_factorisations}
+
+\part{Diffusion language models}\label{part:diffusion}
+\input{sections/05_history}
+\input{sections/06_continuous_diffusion}
+\input{sections/07_d3pm}
+\input{sections/08_masked_diffusion}
+\input{sections/09_sampling}
+
+\part{Experiments}\label{part:experiments}
+\input{sections/10_methodology}
+\input{sections/11_experiments}
+
+\part{Discussion and outlook}\label{part:outlook}
+\input{sections/12_discussion}
+\input{sections/13_research_agenda}
+\input{sections/14_conclusion}
+
+\appendix
+\addtocontents{toc}{\protect\bigskip}
+\input{sections/A_derivations}
+\input{sections/B_study_questions}
+\input{sections/C_reproducibility}
+
+\clearpage
+\bibliographystyle{plainnat}
+\bibliography{references}
+\end{document}
